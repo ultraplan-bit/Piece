@@ -89,7 +89,7 @@ Download the Windows portable build from [Releases](https://github.com/ultraplan
 
 macOS and Linux can [run from source](docs/guide.en.md#running-from-source) with the browser interface. Real-hardware compatibility is still being refined.
 
-**For existing users**: v0.1.3 cannot open databases from v0.1.2 or earlier and provides no automatic migration. Keep the previous application and a full backup, and try this version in a new location with an empty data directory. See [Fully quit and back up](docs/guide.en.md#fully-quit-and-back-up).
+**For existing users**: v0.1.3 and later cannot open databases from v0.1.2 or earlier and provide no automatic migration. Keep the previous application and a full backup, and try this version in a new location with an empty data directory. See [Fully quit and back up](docs/guide.en.md#fully-quit-and-back-up).
 
 ### 2. Configure the search model
 

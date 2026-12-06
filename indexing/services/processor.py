@@ -31,7 +31,9 @@ from .converter import convert_to_markdown, iter_pdf_pages
 from .embedding_client import get_embeddings_model
 from .metadata_service import decode_metadata, parse_frontmatter
 from .mineru_client import iter_mineru_pdf_pages
+from .mineru_local_client import iter_mineru_local_pdf_pages
 from .ocr_client import iter_ocr_pdf_pages
+from .paddle_local_client import iter_paddle_local_pdf_pages
 from .office_convert import (
     CONVERTER_ONLY_FORMATS,
     PDF_ROUTED_FORMATS,
@@ -298,27 +300,29 @@ def _iter_pdf_source_pages(
     stop_event=None,
     on_parse_progress=None,
 ):
-    """按配置选择 PDF 页面来源：PaddleOCR 服务、MinerU、自定义多模态模型或本地文本层。
+    """按配置选择 PDF 页面来源：PaddleOCR 云端/本地服务、MinerU、VLM 或本地文本层。
 
-    四种来源的页面对象均提供 page_number/total_pages/page_text 属性，
+    所有来源的页面对象均提供 page_number/total_pages/page_text 属性，
     并通过 on_parse_progress(已解析页, 总页数) 上报解析进度。
     """
     parser = get_pdf_parser()
 
-    if parser == "paddle":
+    if parser in {"paddle", "paddle_local"}:
         # 图片下载到工作文件同名目录，Markdown 中的相对引用可直接生效
         image_dir = working_file_path.parent / working_file_path.stem
-        return iter_ocr_pdf_pages(
+        iterator = iter_paddle_local_pdf_pages if parser == "paddle_local" else iter_ocr_pdf_pages
+        return iterator(
             original_file_path,
             image_dir,
             on_parse_progress=on_parse_progress,
             stop_check=stop_event.is_set if stop_event is not None else None,
         )
 
-    if parser == "mineru":
+    if parser in {"mineru", "mineru_local"}:
         # MinerU 同样产出插图，落盘规则与 PaddleOCR 路径一致
         image_dir = working_file_path.parent / working_file_path.stem
-        return iter_mineru_pdf_pages(
+        iterator = iter_mineru_local_pdf_pages if parser == "mineru_local" else iter_mineru_pdf_pages
+        return iterator(
             original_file_path,
             image_dir,
             on_parse_progress=on_parse_progress,

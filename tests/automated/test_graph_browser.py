@@ -46,6 +46,116 @@ def chart_state(page, expected_type):
     }""", arg=expected_type).json_value()
 
 
+@pytest.mark.parametrize("scope", ["local_graph", "hierarchy"])
+def test_catalog_selection_switches_local_neighborhood(graph_gui, scope):
+    from indexing.services import knowledge_service
+    from test_graph_exploration_browser import click_canvas_node
+
+    service, expect = graph_gui, playwright.expect
+    space = knowledge_service.create_graph("目录切换局部探索")
+    titles = {"a": "探索起点", "aa": "起点邻居", "b": "切换目标", "bb": "目标邻居", "alone": "独立节点"}
+    result = apply(graph_id=space["id"], objects=[
+        {"ref": key, "kind": "concept", "title": title} for key, title in titles.items()], relations=[
+        {"ref": "edge-" + root, "source": {"ref": root}, "target": {"ref": neighbor}, "predicate": "depends_on",
+         "description": "目录联动验收", "basis": "explicit"} for root, neighbor in (("a", "aa"), ("b", "bb"))])
+    ids = {key: result["refs"][key]["id"] for key in titles}
+    with playwright.sync_playwright() as automation:
+        browser = automation.chromium.launch(channel="msedge", headless=True)
+        page = browser.new_page(viewport={"width": 1540, "height": 1000},
+                                http_credentials={"username": "piece", "password": service["key"]})
+        errors = []
+        page.on("pageerror", lambda error: errors.append(str(error)))
+        page.route("**/*", lambda route: route.continue_() if route.request.url.startswith(service["url"] + "/") else route.abort())
+
+        def choose(key, keyboard=False):
+            row = page.locator(f'.knowledge-catalog [data-catalog-row="{ids[key]}"]')
+            if keyboard:
+                row.focus()
+                page.keyboard.press("Enter")
+            else:
+                row.click()
+            expect(row).to_have_attribute("aria-pressed", "true")
+            expect(page.locator(".graph-inspector .graph-detail-title")).to_have_text(titles[key])
+
+        def neighborhood(root, members):
+            page.wait_for_function("""({root,ids,hierarchy}) => {
+                const el = document.querySelector('.nicegui-echart');
+                const chart = el && getElement(el.id.slice(1))?.chart;
+                const series = chart?.getOption()?.series?.[0];
+                const nodes = series?.data || [];
+                const edges = series?.links || [];
+                const model = chart?.getModel()?.getSeriesByIndex(0)?.getData();
+                const visible = nodes.every((node,index) => {
+                    const path = model?.getItemGraphicEl(index)?.getSymbolPath();
+                    if (!path) return false;
+                    const box = path.getBoundingRect().clone();
+                    box.applyTransform(path.getComputedTransform());
+                    return box.width > 5 && box.height > 5 && box.x >= -2 && box.y >= -2 &&
+                        box.x+box.width <= chart.getWidth()+2 && box.y+box.height <= chart.getHeight()+2;
+                });
+                return nodes.length === ids.length && ids.every(id => nodes.some(node => node.id === id)) &&
+                    visible && edges.length === ids.length - 1 && edges.every(edge => edge.predicate === 'depends_on') &&
+                    (hierarchy ? series.pieceHierarchy && nodes.every(node => node.hierarchy_rank !== undefined) :
+                        !series.pieceHierarchy && nodes.some(node => node.id === root && node.x === 0 && node.y === 0));
+            }""", arg={"root": ids[root], "ids": [ids[key] for key in members], "hierarchy": scope == "hierarchy"})
+
+        try:
+            page.goto(service["url"])
+            expect(page.locator(".library-catalog")).to_be_visible(timeout=30000)
+            page.locator(".workspace-primary").get_by_role("button", name=t("sidebar.graph"), exact=True).click()
+            page.locator(".graph-space-picker").get_by_role("combobox").click()
+            page.get_by_role("option", name=space["name"], exact=True).click()
+            choose("a")
+            assert chart_state(page, "graph")[0]["count"] == 5
+            page.get_by_role("button", name=gk(scope), exact=True).click()
+            if scope == "hierarchy":
+                page.locator(".graph-hierarchy-select").get_by_role("combobox").click()
+                page.get_by_role("option", name=gk("depends_on"), exact=True).click()
+                page.wait_for_function("""() => {
+                    const el = document.querySelector('.nicegui-echart');
+                    const chart = el && getElement(el.id.slice(1))?.chart;
+                    const series = chart?.getOption()?.series?.[0];
+                    return series?.pieceHierarchy && series.data?.length === 4 &&
+                        series.links?.every(edge => edge.predicate === 'depends_on');
+                }""")
+                # 同一详情节点从层级总览转到其关联范围。
+                choose("a")
+            neighborhood("a", ("a", "aa"))
+
+            choose("b")
+            neighborhood("b", ("b", "bb"))
+            page.locator(".graph-toolbar").get_by_role("button", name=gk("exploration_back"), exact=True).click()
+            neighborhood("a", ("a", "aa"))
+            expect(page.locator(".graph-inspector .graph-detail-title")).to_have_text(titles["a"])
+
+            choose("b", keyboard=True)
+            neighborhood("b", ("b", "bb"))
+            click_canvas_node(page, ids["bb"])
+            expect(page.locator(".graph-inspector .graph-detail-title")).to_have_text(titles["bb"])
+            neighborhood("b", ("b", "bb"))
+            # 详情已选邻居时，仍能从目录把它设为探索中心。
+            choose("bb")
+            neighborhood("bb", ("b", "bb"))
+            choose("alone")
+            neighborhood("alone", ("alone",))
+            expect(page.get_by_role("button", name=gk(scope), exact=True)).to_have_attribute("aria-pressed", "true")
+            choose("a")
+            neighborhood("a", ("a", "aa"))
+            if scope == "hierarchy":
+                # 切换关系类型仍以目录选择的节点查询，零关系时保留该节点。
+                page.locator(".graph-hierarchy-select").get_by_role("combobox").click()
+                page.get_by_role("option", name=gk("part_of"), exact=True).click()
+                neighborhood("a", ("a",))
+                page.locator(".graph-hierarchy-select").get_by_role("combobox").click()
+                page.get_by_role("option", name=gk("depends_on"), exact=True).click()
+                neighborhood("a", ("a", "aa"))
+            page.screenshot(path=str(service["path"] / f"catalog-{scope}-switch.png"))
+            assert not errors, errors
+        finally:
+            page.screenshot(path=str(service["path"] / f"catalog-{scope}-final.png"))
+            browser.close()
+
+
 def test_graph_browser_independent_roundtrip(graph_gui):
     service = graph_gui
     expect = playwright.expect

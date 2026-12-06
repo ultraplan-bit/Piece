@@ -546,7 +546,10 @@ THEME_CSS = '''
         border: 1px solid var(--border-color); border-radius: var(--control-radius); background: var(--bg-panel); box-shadow: none; }
     .settings-form .q-btn-group .q-btn { min-height: 28px; padding: 4px 10px; border-radius: 3px; font-size: 13px; }
     .settings-form .q-btn-group .q-btn.bg-primary { background: var(--bg-hover) !important; color: var(--text-primary) !important; font-weight: 600; }
-    .settings-provider { flex-wrap: wrap; }
+    .settings-provider { width: 360px; max-width: 100%; }
+    /* QSelect 用 label 为内部 combobox 命名；可见标签已在左列。 */
+    .settings-provider .q-field__label { display: none; }
+    .settings-form .settings-provider.q-field--labeled .q-field__control-container { padding-top: 0; }
     .settings-language { max-width: 280px; }
     .settings-field-actions { width: 100%; padding-left: calc(var(--settings-label-width) + 24px); gap: 6px; margin: 4px 0 8px; }
     .settings-connection-test { width: 100%; align-items: center; flex-wrap: nowrap; gap: 10px; padding: 18px 0; }
@@ -1028,8 +1031,6 @@ THEME_CSS = '''
 .settings-search-result .q-btn__content > div { white-space: normal; }
 .setting-change-actions { min-height: 24px; }
 .setting-change-actions .q-btn { min-height: 24px; padding: 2px 5px; }
-.setting-row.setting-located { background: var(--bg-hover); box-shadow: inset 3px 0 var(--accent-color, var(--focus-ring)); }
-.setting-located { transition: background-color 180ms ease; }
 .settings-location-note { padding: 10px 20px; border-bottom: 1px solid var(--border-color); }
 .settings-test-context { overflow-wrap: anywhere; }
 .settings-service > .q-expansion-item__container > .q-item { padding: 10px 0; }
@@ -1041,7 +1042,6 @@ THEME_CSS = '''
 .settings-changes-dialog { max-height: 80vh; overflow: auto; }
 .settings-change-row { padding: 10px 0; border-bottom: 1px solid var(--border-color); }
 .settings-change-value { white-space: pre-wrap; overflow-wrap: anywhere; user-select: text; }
-@media (prefers-reduced-motion: reduce) { .setting-located { transition: none; } }
 
     /* tools-ui-styles.css */
 .recall-result { border: 1px solid transparent; }

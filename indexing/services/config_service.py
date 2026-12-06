@@ -68,7 +68,9 @@ def config_effects(saved, effective=None):
 
 
 def _reindex_groups(saved, updated):
-    credentials = {"embedding": {"api_key"}, "ocr": {"api_key", "vlm_api_key", "mineru_token"}, "office": set()}
+    credentials = {"embedding": {"api_key"},
+                   "ocr": {"api_key", "paddle_local_api_key", "vlm_api_key", "mineru_token", "mineru_local_api_key"},
+                   "office": set()}
     groups = [group for group, excluded in credentials.items()
               if getattr(saved, group).model_dump(exclude=excluded) != getattr(updated, group).model_dump(exclude=excluded)]
     if "ocr" not in groups and settings_module.get_pdf_parser(saved.ocr) != settings_module.get_pdf_parser(updated.ocr):
@@ -128,9 +130,10 @@ def _validate(data):
     settings.data_path = str(path.resolve())
     if any(value <= 0 for value in settings.performance.model_dump().values()):
         raise BusinessError("INVALID_CONFIG", "并发、批量和限流配置必须大于零")
-    if settings.ocr.provider not in {"paddle", "vlm", "mineru"} or settings.office.converter not in {"auto", "com", "libreoffice", "off"}:
+    if settings.ocr.provider not in {"paddle", "paddle_local", "vlm", "mineru", "mineru_local"} or settings.office.converter not in {"auto", "com", "libreoffice", "off"}:
         raise BusinessError("INVALID_CONFIG", "解析器或 Office 转换器选项无效")
-    for base in (settings.embedding.base_url, settings.ocr.base_url, settings.ocr.vlm_base_url, settings.webdav.hostname):
+    for base in (settings.embedding.base_url, settings.ocr.base_url, settings.ocr.paddle_local_base_url,
+                 settings.ocr.vlm_base_url, settings.ocr.mineru_local_base_url, settings.webdav.hostname):
         if base and not base.startswith(("http://", "https://")):
             raise BusinessError("INVALID_CONFIG", "服务地址必须使用 http:// 或 https://")
     return settings
@@ -260,7 +263,20 @@ async def test_config(component):
         converters = await run_sync(list_converters)
         return {"component": component, "converters": converters, "available": bool(converters)}
     if component == "ocr":
-        if settings.ocr.provider == "vlm":
+        if settings.ocr.provider == "paddle_local":
+            from .paddle_local_client import test_paddle_local_connection
+            ok, message = await run_sync(
+                test_paddle_local_connection, settings.ocr.paddle_local_base_url,
+                settings.ocr.paddle_local_api_key, settings.ocr.paddle_local_timeout,
+            )
+        elif settings.ocr.provider == "mineru_local":
+            from .mineru_local_client import test_mineru_local_connection
+            ok, message = await run_sync(
+                test_mineru_local_connection, settings.ocr.mineru_local_base_url,
+                settings.ocr.mineru_local_api_key, settings.ocr.mineru_local_timeout,
+                settings.ocr.mineru_local_tier, settings.ocr.mineru_local_ocr_mode,
+            )
+        elif settings.ocr.provider == "vlm":
             from .vlm_client import test_vlm_connection
             ok, message = await run_sync(test_vlm_connection, settings.ocr.vlm_base_url, settings.ocr.vlm_api_key, settings.ocr.vlm_model)
         elif settings.ocr.provider == "mineru":

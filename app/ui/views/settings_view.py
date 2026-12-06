@@ -36,9 +36,14 @@ SETTING_FIELDS = {
             ("embedding_batch_size", "batch_size"), ("worker_concurrency", "worker_concurrency"))),
     "ocr": tuple((f"ocr_{key}", f"settings_ocr.{label}") for key, label in (
         ("provider", "provider"), ("base_url", "base_url"), ("api_key", "api_key"), ("model", "model"),
+        ("paddle_local_base_url", "paddle_local_base_url"), ("paddle_local_api_key", "paddle_local_api_key"),
+        ("paddle_local_timeout", "paddle_local_timeout"),
         ("vlm_base_url", "vlm_base_url"), ("vlm_api_key", "vlm_api_key"), ("vlm_model", "vlm_model"),
         ("vlm_dpi", "vlm_dpi"), ("vlm_concurrency", "vlm_concurrency"), ("mineru_token", "mineru_token"),
         ("mineru_model_version", "mineru_model_version"), ("mineru_language", "mineru_language"),
+        ("mineru_local_base_url", "mineru_local_base_url"), ("mineru_local_api_key", "mineru_local_api_key"),
+        ("mineru_local_timeout", "mineru_local_timeout"),
+        ("mineru_local_tier", "mineru_local_tier"), ("mineru_local_ocr_mode", "mineru_local_ocr_mode"),
         ("mineru_is_ocr", "mineru_is_ocr"), ("markdown_ignore_labels", "markdown_ignore_labels"))) + tuple(
             (f"ocr_{key}", f"settings_ocr.ocr_{key}") for key in (
                 "use_doc_unwarping", "use_doc_orientation_classify", "use_chart_recognition",
@@ -120,11 +125,9 @@ def _focus_setting(element):
         if (!element) return;
         const row = element.closest('[data-setting-key]') || element;
         row.scrollIntoView({{block: 'center', behavior: 'instant'}});
-        row.classList.remove('setting-located'); void row.offsetWidth; row.classList.add('setting-located');
         const area = row.querySelector('.setting-control') || row;
         const control = area.querySelector('input, textarea, [role="switch"]') || area.querySelector('button, [tabindex="0"]');
         control?.focus({{preventScroll: true}});
-        setTimeout(() => row.classList.remove('setting-located'), 1800);
     }}, 240)''')
 
 
@@ -604,21 +607,27 @@ def _render_storage_settings(form, handlers):
 
 def _render_ocr_settings(form, handlers):
     _section(t("settings_ocr.title"), t("settings.parser_effect_hint"))
-    with _setting_row(t("settings_ocr.provider"), key="ocr_provider", handlers=handlers, native_label=False):
+    with _setting_row(t("settings_ocr.provider"), key="ocr_provider", handlers=handlers):
         def change_provider(event):
             form["ocr_provider"] = event.value
             provider_fields.refresh()
 
-        ui.toggle({"paddle": t("settings_ocr.provider_paddle"), "vlm": t("settings_ocr.provider_vlm"),
-                   "mineru": t("settings_ocr.provider_mineru")}, value=form.get("ocr_provider", "paddle"),
+        provider = ui.select({"paddle": t("settings_ocr.provider_paddle"),
+                   "paddle_local": t("settings_ocr.provider_paddle_local"), "vlm": t("settings_ocr.provider_vlm"),
+                   "mineru": t("settings_ocr.provider_mineru"),
+                   "mineru_local": t("settings_ocr.provider_mineru_local")}, label=t("settings_ocr.provider"),
+                  value=form.get("ocr_provider", "paddle"),
                   on_change=change_provider).props(
-                      f'dense unelevated no-caps aria-label="{t("settings_ocr.provider")}"').classes("settings-provider").bind_enabled_from(
+                      "dense outlined hide-bottom-space").classes("settings-provider").bind_enabled_from(
                           handlers, "saving", backward=lambda value: not value)
+        provider._props.update({"for": "setting-ocr_provider", "aria-label": t("settings_ocr.provider")})
 
     @ui.refreshable
     def provider_fields():
-        {"paddle": _render_ocr_paddle_fields, "vlm": _render_ocr_vlm_fields,
-         "mineru": _render_ocr_mineru_fields}.get(form.get("ocr_provider"), _render_ocr_paddle_fields)(form, handlers)
+        {"paddle": _render_ocr_paddle_fields, "paddle_local": _render_ocr_paddle_local_fields,
+         "vlm": _render_ocr_vlm_fields,
+         "mineru": _render_ocr_mineru_fields,
+         "mineru_local": _render_ocr_mineru_local_fields}.get(form.get("ocr_provider"), _render_ocr_paddle_fields)(form, handlers)
 
     provider_fields()
     _connection_test(handlers, "ocr")
@@ -632,8 +641,23 @@ def _render_ocr_paddle_fields(form, handlers):
             "flat dense no-caps icon-right=open_in_new")
     _select_field(form, "ocr_model", t("settings_ocr.model"), ["PaddleOCR-VL", "PaddleOCR-VL-1.5", "PP-StructureV3"],
                   with_input=True, hint=t("settings_ocr.hint"), handlers=handlers)
-    with _expansion(handlers, "ocr-paddle-advanced", t("settings_ocr.payload_title"), icon="tune"):
-        ui.label(t("settings_ocr.payload_hint")).classes("setting-hint")
+    _render_ocr_payload_fields(form, handlers)
+
+
+def _render_ocr_paddle_local_fields(form, handlers):
+    _text_field(form, "ocr_paddle_local_base_url", t("settings_ocr.paddle_local_base_url"),
+                hint=t("settings_ocr.paddle_local_base_url_hint"), validation=_url_error, handlers=handlers)
+    _text_field(form, "ocr_paddle_local_api_key", t("settings_ocr.paddle_local_api_key"),
+                hint=t("settings_ocr.paddle_local_api_key_hint"), password=True, handlers=handlers)
+    _number_field(form, "ocr_paddle_local_timeout", t("settings_ocr.paddle_local_timeout"),
+                  1, 86400, hint=t("settings_ocr.paddle_local_timeout_hint"), handlers=handlers)
+    _render_ocr_payload_fields(form, handlers, local=True)
+
+
+def _render_ocr_payload_fields(form, handlers, *, local=False):
+    with _expansion(handlers, "ocr-paddle-local-advanced" if local else "ocr-paddle-advanced",
+                    t("settings_ocr.payload_title"), icon="tune"):
+        ui.label(t("settings_ocr.paddle_local_payload_hint" if local else "settings_ocr.payload_hint")).classes("setting-hint")
         states = {"default": t("settings_ocr.payload_state_default"), "on": t("settings_ocr.payload_state_on"),
                   "off": t("settings_ocr.payload_state_off")}
         for key in ("ocr_use_doc_unwarping", "ocr_use_doc_orientation_classify", "ocr_use_chart_recognition",
@@ -664,6 +688,20 @@ def _render_ocr_mineru_fields(form, handlers):
     _select_field(form, "ocr_mineru_language", t("settings_ocr.mineru_language"), dict(MINERU_LANGUAGES),
                   hint=t("settings_ocr.mineru_language_hint"), handlers=handlers)
     _switch_field(form, "ocr_mineru_is_ocr", t("settings_ocr.mineru_is_ocr"), hint=t("settings_ocr.mineru_is_ocr_hint"), handlers=handlers)
+
+
+def _render_ocr_mineru_local_fields(form, handlers):
+    _text_field(form, "ocr_mineru_local_base_url", t("settings_ocr.mineru_local_base_url"),
+                hint=t("settings_ocr.mineru_local_base_url_hint"), validation=_url_error, handlers=handlers)
+    _text_field(form, "ocr_mineru_local_api_key", t("settings_ocr.mineru_local_api_key"),
+                hint=t("settings_ocr.mineru_local_api_key_hint"), password=True, handlers=handlers)
+    _number_field(form, "ocr_mineru_local_timeout", t("settings_ocr.mineru_local_timeout"),
+                  1, 86400, hint=t("settings_ocr.mineru_local_timeout_hint"), handlers=handlers)
+    _select_field(form, "ocr_mineru_local_tier", t("settings_ocr.mineru_local_tier"),
+                  ["auto", "flash", "basic", "standard", "advanced"],
+                  hint=t("settings_ocr.mineru_local_tier_hint"), handlers=handlers)
+    _select_field(form, "ocr_mineru_local_ocr_mode", t("settings_ocr.mineru_local_ocr_mode"),
+                  ["auto", "txt", "ocr"], hint=t("settings_ocr.mineru_local_ocr_mode_hint"), handlers=handlers)
 
 
 def _render_office_settings(form, handlers):

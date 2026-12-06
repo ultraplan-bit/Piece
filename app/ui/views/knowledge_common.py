@@ -210,7 +210,7 @@ class WorkbenchBase:
                             remove="" if identity == selected else "theme-selected")
                 row.props(f'aria-pressed={str(identity == selected).lower()} tabindex={0 if identity == focused else -1}')
 
-    def render_catalog(self, kinds, result_key, record_kind, create):
+    def render_catalog(self, kinds, result_key, record_kind, create, *, on_select=None):
         """共享紧凑目录；搜索与选择仍调用各工作台自己的服务。"""
         self._client = context.client
         with ui.column().classes("w-full h-full gap-0 theme-panel overflow-hidden knowledge-catalog").props(
@@ -260,7 +260,7 @@ class WorkbenchBase:
                             ) as row:
                                 self._list_rows[(record_kind, item["id"])] = row
                                 row._props["aria-label"] = item["title"]
-                                row.on("click", partial(self.select, record_kind, item["id"]))
+                                row.on("click", partial(on_select or self.select, record_kind, item["id"]))
                                 row.on("keydown", js_handler=CATALOG_KEY_HANDLER)
                                 ui.label(item["title"]).classes("w-full text-left workspace-list-title theme-text truncate").tooltip(item["title"])
                                 ui.label(self.text(item["kind"]) + " · " + self.text(item["status"])).classes("text-xs theme-text-muted")

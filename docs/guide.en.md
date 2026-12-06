@@ -93,6 +93,52 @@ Text PDFs can use local parsing. Scans, complex formulas, or tables need a suita
 
 After import, check the card text, then try a question under **Tools & integrations → Recall Test** and inspect the candidates. Correct card titles and text when needed; files with an original-page view can also be checked side by side.
 
+### Connecting a local PaddleOCR service
+
+Select **Settings → PDF Parsing Settings → PaddleOCR Local** and enter the root URL of your deployed service, such as `http://127.0.0.1:8080`. Leave the Bearer token empty for an unauthenticated service. Each request has a 300-second timeout by default. Piece provides the HTTP client; you manage the model deployment.
+
+The local parsing service selects its model at startup through `--pipeline` or YAML. `/layout-parsing` has no `model` parameter or standard current-model discovery endpoint. Change the deployment configuration or use another model service URL to switch models. `/health` reports service health, not the model name.
+
+Settings exposes common options, not every official parameter: document orientation/unwarping, chart/seal recognition, image-block OCR, and ignored labels. Image-block OCR applies only to PaddleOCR-VL. PP-StructureV3 table/formula recognition, text-line orientation, and other advanced options can be set in `ocr.payload.extra_payload` using fields supported by your deployment. Refer to the official [PaddleOCR-VL request schema](https://github.com/PaddlePaddle/PaddleX/blob/d4505dd6ae878c7ce73d0d35e5dddd57095e625d/paddlex/inference/serving/schemas/paddleocr_vl.py) and [PP-StructureV3 request schema](https://github.com/PaddlePaddle/PaddleX/blob/d4505dd6ae878c7ce73d0d35e5dddd57095e625d/paddlex/inference/serving/schemas/pp_structurev3.py).
+
+The same settings can be saved as a JSON patch:
+
+```json
+{
+  "ocr": {
+    "provider": "paddle_local",
+    "paddle_local_base_url": "http://127.0.0.1:8080",
+    "paddle_local_api_key": "",
+    "paddle_local_timeout": 300
+  }
+}
+```
+
+Save this as `paddle-local.json` and run `piece config update --input paddle-local.json` while Piece is running. Use `piece config test ocr` when you want to test the connection.
+
+The client follows the [official PaddleOCR-VL serving example](https://www.paddleocr.ai/latest/version3.x/pipeline_usage/PaddleOCR-VL.html): synchronous JSON POST to `/layout-parsing`, PDF Base64 in `file`, `fileType: 0`, and per-page `markdown.text` / `markdown.images` under `result.layoutParsingResults`. Shared `ocr.payload` options are sent as top-level camelCase fields. Keep options unsupported by your deployment at Service default. PaddleOCR Cloud retains its separate asynchronous job protocol and settings.
+
+### Connecting a local MinerU service
+
+Select **Settings → PDF Parsing Settings → MinerU Local** and enter the root URL of a MinerU 4.1+ API service, such as `http://127.0.0.1:8000`. The service must provide `/v1/tasks`. Use the main MinerU API service; a separate `file-parse-server` is unnecessary. You manage the model deployment.
+
+```json
+{
+  "ocr": {
+    "provider": "mineru_local",
+    "mineru_local_base_url": "http://127.0.0.1:8000",
+    "mineru_local_api_key": "",
+    "mineru_local_timeout": 7200,
+    "mineru_local_tier": "auto",
+    "mineru_local_ocr_mode": "auto"
+  }
+}
+```
+
+Save this patch as `mineru-local.json` and run `piece config update --input mineru-local.json` while Piece is running. Leave the Bearer token empty for an unauthenticated service. `tier=auto` lets the server choose; explicit `flash/basic/standard/advanced` tiers must be available in your deployment. `ocr_mode` accepts `auto/txt/ocr`; `timeout` is the total task wait in seconds. Check the connection in Settings or with `piece config test ocr`.
+
+The client follows the [official MinerU 4.1 Tasks API](https://github.com/opendatalab/MinerU/blob/mineru-4.1.0-released/docs/en/usage/tasks.md): create a task, upload the file, poll its status, and download the result. PDFs are submitted page by page to preserve source page numbers, with Markdown and images read from the result ZIP. Older `/file_parse` services need a version providing `/v1/tasks` to use this backend.
+
 ### Collections, migration, and export
 
 - Use hierarchical collections to scope documents, such as "Papers → Retrieval-Augmented Generation". A parent includes files in child collections by default, and one file can belong to several collections.
@@ -233,7 +279,7 @@ Closing the Windows window does not stop the background service; choose **Quit**
 
 Before upgrading or moving, fully exit and back up the entire data directory, including SQLite and Wiki Markdown files. Do not copy only the database, and do not omit other database data just because the Wiki index can be rebuilt.
 
-**v0.1.3 cannot open databases from v0.1.2 or earlier and provides no automatic migration.** Keep the previous application and a complete data backup. To try the new version, extract it to a new location and use an empty data directory; do not copy the old `data/` beside the new application or overwrite the previous installation.
+**v0.1.3 and later cannot open databases from v0.1.2 or earlier and provide no automatic migration.** Keep the previous application and a complete data backup. To try the new version, extract it to a new location and use an empty data directory; do not copy the old `data/` beside the new application or overwrite the previous installation.
 
 ### WebDAV sync
 

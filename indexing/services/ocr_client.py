@@ -1,8 +1,9 @@
 """
 PaddleOCR 文档解析客户端
 
-通过 HTTP 直连 PaddleOCR 兼容服务（官方云 API 或本地自建服务），
+通过 HTTP 直连 PaddleOCR 云端或兼容其异步作业协议的服务，
 将 PDF 按批次转换为带版面还原的 Markdown，并下载引用的图片。
+官方本地同步 /layout-parsing 接口见 paddle_local_client.py。
 
 接口协议参考 paddleocr 官方 SDK:
 - 提交任务: POST {base_url}/api/v2/ocr/jobs (multipart, 字段 file/model/pageRanges/optionalPayload)

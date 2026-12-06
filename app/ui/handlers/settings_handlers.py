@@ -295,9 +295,11 @@ class SettingsHandlers:
             return str(form.get("office_converter", "auto"))
         else:
             provider = form.get("ocr_provider", "paddle")
-            prefix = "ocr_vlm_" if provider == "vlm" else "ocr_"
+            prefix = {"vlm": "ocr_vlm_", "paddle_local": "ocr_paddle_local_",
+                      "mineru_local": "ocr_mineru_local_"}.get(provider, "ocr_")
             address = form.get(prefix + "base_url") if provider != "mineru" else None
-            name = form.get(prefix + "model") if provider != "mineru" else "MinerU"
+            name = (t(f"settings_ocr.provider_{provider}") if provider in {"paddle_local", "mineru_local"}
+                    else form.get(prefix + "model") if provider != "mineru" else "MinerU")
         try:
             parsed = urlsplit(str(address or ""))
             # 不展示 URL 内嵌认证、查询参数或片段。
@@ -465,7 +467,20 @@ class SettingsHandlers:
     async def test_ocr_connection(self, test_result_label, test_btn):
         async def probe(form):
             provider = form.get("ocr_provider", "paddle")
-            if provider == "vlm":
+            if provider in {"paddle_local", "mineru_local"}:
+                if provider == "paddle_local":
+                    from indexing.services.paddle_local_client import test_paddle_local_connection as test
+                else:
+                    from indexing.services.mineru_local_client import test_mineru_local_connection as test
+                prefix = f"ocr_{provider}_"
+                address = str(form.get(prefix + "base_url", "") or "").strip()
+                if not address:
+                    return False, t("settings.complete_connection")
+                args = (address, str(form.get(prefix + "api_key", "") or "").strip(),
+                        float(form.get(prefix + "timeout", 300 if provider == "paddle_local" else 7200)))
+                if provider == "mineru_local":
+                    args += (form.get(prefix + "tier", "auto"), form.get(prefix + "ocr_mode", "auto"))
+            elif provider == "vlm":
                 from indexing.services.vlm_client import test_vlm_connection as test
                 keys = ("ocr_vlm_base_url", "ocr_vlm_api_key", "ocr_vlm_model")
             elif provider == "mineru":
@@ -474,9 +489,10 @@ class SettingsHandlers:
             else:
                 from indexing.services.ocr_client import test_ocr_connection as test
                 keys = ("ocr_base_url", "ocr_api_key", "ocr_model")
-            args = tuple(str(form.get(key, "") or "").strip() for key in keys)
-            if not all(args):
-                return False, t("settings.complete_connection")
+            if provider not in {"paddle_local", "mineru_local"}:
+                args = tuple(str(form.get(key, "") or "").strip() for key in keys)
+                if not all(args):
+                    return False, t("settings.complete_connection")
             success, message = await run_sync(test, *args)
             return success, t("settings_ocr.test_success") if success else t(
                 "settings_ocr.test_failed", error=_safe_test_error(message, form))

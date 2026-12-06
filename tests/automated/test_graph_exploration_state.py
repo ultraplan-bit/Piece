@@ -5,6 +5,8 @@ from uuid import uuid4
 from types import SimpleNamespace
 from unittest.mock import AsyncMock
 
+import pytest
+
 from indexing.services import knowledge_service as service
 from app.ui.views.graph_view import GraphWorkbench
 
@@ -40,6 +42,190 @@ def test_selection_history_and_source_return_do_not_recenter(knowledge_base):
         assert view.graph["root_id"] == b
         await view.back_exploration()
         assert view.graph["root_id"] == a and view.selected_object == b
+    asyncio.run(scenario())
+
+
+def test_catalog_selection_switches_local_neighborhood_and_restores_history(knowledge_base):
+    result = write(objects=[{"ref": key, "kind": "concept", "title": key}
+                            for key in ("A", "AX", "B", "BY", "BZ", "hidden", "isolated")],
+                   relations=[{"source": {"ref": source}, "target": {"ref": target}, "predicate": predicate,
+                               "description": "目录切换回归", "basis": "explicit"}
+                              for source, target, predicate in (("A", "AX", "part_of"), ("B", "BY", "part_of"),
+                                                                ("BY", "BZ", "part_of"), ("B", "hidden", "supports"))])
+    ids = {key: record["id"] for key, record in result["refs"].items()}
+    view = GraphWorkbench()
+    view.depth, view.predicates, view.relation_statuses = 2, ["part_of"], ["active"]
+
+    async def scenario():
+        await view.select("object", ids["A"])
+        await view.set_mode("graph")
+        view.positions, view.viewport = {ids["A"]: (52, 31)}, {"zoom": 1.7, "center": [40, 60]}
+        original = deepcopy(view.graph)
+        await view.select("object", ids["B"], center=True)
+        assert view.graph["root_id"] == view.selected_object == view.detail["record"]["id"] == ids["B"]
+        assert {node["id"] for node in view.graph["nodes"]} == {ids[key] for key in ("B", "BY", "BZ")}
+        assert {(edge["source_id"], edge["target_id"]) for edge in view.graph["edges"]} == {
+            (ids["B"], ids["BY"]), (ids["BY"], ids["BZ"])}
+        assert view.positions == {} and view.viewport == {}
+        assert view.depth == 2 and view.predicates == ["part_of"] and view.relation_statuses == ["active"]
+        assert len(view._graph_queries) == 1 and view._graph_queries[0]["root_id"] == ids["B"]
+        await view.poll_graph(lambda: True)
+        assert view.graph["root_id"] == ids["B"]
+
+        # Re-selecting the current center must not discard the user's view.
+        view.positions, view.viewport = {ids["B"]: (12, 24)}, {"zoom": 2.2}
+        await view.select("object", ids["B"], center=True)
+        assert view.positions == {ids["B"]: (12, 24)} and view.viewport == {"zoom": 2.2}
+        await view.back_exploration()
+        assert view.graph == original and view.selected_object == ids["A"]
+        assert view.positions == {ids["A"]: (52, 31)}
+        assert view.viewport == {"zoom": 1.7, "center": [40, 60]}
+
+        await view.select("object", ids["isolated"], center=True)
+        assert view.graph["root_id"] == ids["isolated"]
+        assert [node["id"] for node in view.graph["nodes"]] == [ids["isolated"]]
+        assert view.graph["edges"] == []
+
+    asyncio.run(scenario())
+
+
+def test_catalog_selection_preserves_global_scope(knowledge_base):
+    result = write(objects=[{"ref": key, "kind": "concept", "title": key} for key in ("A", "B")],
+                   relations=[{"source": {"ref": "A"}, "target": {"ref": "B"}, "predicate": "is_a",
+                               "description": "分类关系", "basis": "explicit"}])
+    target = result["refs"]["B"]["id"]
+    view = GraphWorkbench()
+
+    async def scenario():
+        await view.show_global_graph()
+        original = deepcopy(view.graph)
+        view.viewport = {"zoom": 1.8, "center": [30, 40]}
+        await view.select("object", target, center=True)
+        assert view.detail["record"]["id"] == target and view.selected_object == target
+        assert view.graph == original and view.overview and view.layout == "auto"
+        assert view.viewport == {"zoom": 1.8, "center": [30, 40]}
+
+    asyncio.run(scenario())
+
+
+def test_catalog_hierarchy_selection_preserves_relation_scope_and_history(knowledge_base):
+    pairs = (("A", "AX", "is_a"), ("B", "BY", "is_a"),
+             ("C", "B", "depends_on"), ("B", "D", "depends_on"), ("E", "C", "depends_on"))
+    result = write(objects=[{"ref": key, "kind": "concept", "title": key}
+                            for key in ("A", "AX", "B", "BY", "C", "D", "E", "isolated")],
+                   relations=[{"source": {"ref": source}, "target": {"ref": target}, "predicate": predicate,
+                               "description": "层级目录切换", "basis": "explicit"}
+                              for source, target, predicate in pairs])
+    ids = {key: record["id"] for key, record in result["refs"].items()}
+    view = GraphWorkbench()
+    view.relation_statuses = ["active"]
+
+    async def scenario():
+        await view.show_global_graph()
+        await view.show_hierarchy()
+        # The overview's root is just its first record; choosing it must still focus the hierarchy.
+        first = view.graph["root_id"]
+        await view.select("object", first, center=True)
+        assert not view.overview and view.graph["root_id"] == first
+        await view.select("object", ids["A"], center=True)
+        assert view.layout == "hierarchy" and view.predicates == ["is_a"]
+        assert {node["id"] for node in view.graph["nodes"]} == {ids["A"], ids["AX"]}
+        view.positions, view.viewport = {ids["A"]: (52, 31)}, {"zoom": 1.7, "center": [40, 60]}
+        original = deepcopy(view.graph)
+        await view.select("object", ids["B"], center=True)
+        assert view.graph["root_id"] == view.detail["record"]["id"] == ids["B"]
+        assert {node["id"] for node in view.graph["nodes"]} == {ids["B"], ids["BY"]}
+        assert view.predicates == ["is_a"] and view.relation_statuses == ["active"]
+        await view.back_exploration()
+        assert view.graph == original and view.selected_object == ids["A"]
+        assert view.viewport == {"zoom": 1.7, "center": [40, 60]}
+        assert view.positions == {ids["A"]: (52, 31)}
+
+        await view.select("object", ids["B"], center=True)
+        await view.select("object", ids["BY"], reveal=True)
+        assert view.graph["root_id"] == ids["B"]
+        view.positions, view.viewport = {ids["B"]: (900, 900)}, {"zoom": 2.5}
+        await view.reload_on_change("predicates", ["depends_on"])
+        assert view.layout == "hierarchy" and not view.overview
+        assert view.graph["root_id"] == ids["B"] and view.selected_object == ids["BY"]
+        assert view.positions == {} and view.viewport == {}
+        assert {node["id"] for node in view.graph["nodes"]} == {ids[key] for key in ("B", "C", "D")}
+        rendered = {node["id"]: node for node in view.graph_chart_options()["series"][0]["data"]}
+        assert rendered[ids["C"]]["y"] > rendered[ids["B"]]["y"] > rendered[ids["D"]]["y"]
+        await view.select("object", ids["C"], reveal=True)
+        view.positions, view.viewport = {ids["B"]: (900, 900)}, {"zoom": 2.5}
+        await view.reload_on_change("depth", 2)
+        assert view.graph["root_id"] == ids["B"] and view.selected_object == ids["C"]
+        assert view.positions == {} and view.viewport == {}
+        rendered = {node["id"]: node for node in view.graph_chart_options()["series"][0]["data"]}
+        assert set(rendered) == {ids[key] for key in ("B", "C", "D", "E")}
+        assert rendered[ids["E"]]["y"] > rendered[ids["C"]]["y"] > rendered[ids["B"]]["y"]
+        # Explicit expansion leaves hierarchy mode and centers the inspected node.
+        await view.expand_selected()
+        assert view.layout == "auto" and not view.overview and view.graph["root_id"] == ids["C"]
+        assert view.predicates is None and view.relation_statuses == ["active"]
+        await view.back_exploration()
+        assert view.layout == "hierarchy" and view.graph["root_id"] == ids["B"] and view.depth == 2
+        await view.poll_graph(lambda: True)
+        assert view.graph["root_id"] == ids["B"]
+        assert all(query["predicates"] == ["depends_on"] for query in view._graph_queries)
+
+        await view.select("object", ids["isolated"], center=True)
+        rendered = view.graph_chart_options()["series"][0]
+        assert [node["id"] for node in rendered["data"]] == [ids["isolated"]]
+        assert rendered["links"] == []
+        await view.show_global_graph()
+        assert view.overview and view.layout == "auto" and view.predicates is None
+        assert view.relation_statuses == ["active"] and view._hierarchy_return_state is None
+        assert len(view.graph["edges"]) == len(pairs)
+
+    asyncio.run(scenario())
+
+
+@pytest.mark.parametrize("layout", ["auto", "hierarchy"])
+def test_old_catalog_graph_response_cannot_replace_newer_selection(knowledge_base, monkeypatch, layout):
+    result = write(objects=[{"ref": key, "kind": "concept", "title": key} for key in ("A", "B", "C")])
+    ids = {key: result["refs"][key]["id"] for key in ("A", "B", "C")}
+    view = GraphWorkbench()
+
+    async def scenario():
+        await view.select("object", ids["A"])
+        await view.set_mode("graph")
+        if layout == "hierarchy":
+            await view.show_hierarchy()
+            await view.select("object", ids["A"], center=True)
+        old_ready, old_release = asyncio.Event(), asyncio.Event()
+        new_ready, new_release = asyncio.Event(), asyncio.Event()
+        read, scoped = view.read_graph, view._scoped_call
+
+        async def delayed_graph(function, **params):
+            response = await read(function, **params)
+            if params.get("root_id") == ids["B"]:
+                old_ready.set()
+                await old_release.wait()
+            return response
+
+        async def delayed_record(function, **params):
+            if function is service.get_record and params.get("id") == ids["C"]:
+                new_ready.set()
+                await new_release.wait()
+            return await scoped(function, **params)
+
+        monkeypatch.setattr(view, "read_graph", delayed_graph)
+        monkeypatch.setattr(view, "_scoped_call", delayed_record)
+        older = asyncio.create_task(view.select("object", ids["B"], center=True))
+        await asyncio.wait_for(old_ready.wait(), timeout=5)
+        newer = asyncio.create_task(view.select("object", ids["C"], center=True))
+        await asyncio.wait_for(new_ready.wait(), timeout=5)
+        old_release.set()
+        await older
+        # The newer click has begun, but has not yet requested its graph.
+        assert view.graph["root_id"] == ids["A"]
+        new_release.set()
+        await newer
+        assert view.graph["root_id"] == view.selected_object == view.detail["record"]["id"] == ids["C"]
+        assert [query["root_id"] for query in view._graph_queries] == [ids["C"]]
+
     asyncio.run(scenario())
 
 

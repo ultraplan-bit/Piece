@@ -4,7 +4,7 @@ from uuid import uuid4
 
 import pytest
 
-from app.ui.views.graph_presenter import KINDS, TYPE_MARKS, graph_options, graph_projection, merge_graph
+from app.ui.views.graph_presenter import KINDS, TYPE_MARKS, _hierarchy_title, graph_options, graph_projection, merge_graph
 
 
 def sample_graph():
@@ -249,6 +249,47 @@ def test_broad_hierarchy_wraps_peers_and_keeps_parent_bands_separate():
         assert len(options["series"][0]["links"]) == 33
         assert options["piece_meta"]["visible_nodes"] == 34
         assert all(node["title"] in node["tooltip_text"] for node in nodes)
+
+
+@pytest.mark.parametrize("title,term", [
+    ("STM32F103xx 中等容量系列", "STM32F103xx"),
+    ("嵌套向量中断控制器（NVIC）", "（NVIC）"),
+    ("内部参考电压（VREFINT）", "（VREFINT）"),
+])
+def test_hierarchy_wrap_keeps_readable_technical_terms(title, term):
+    rendered = _hierarchy_title(title, 160, 12)
+    assert 1 <= len(rendered.splitlines()) <= 2
+    assert any(term in line for line in rendered.splitlines())
+    assert "".join(rendered.split()) == "".join(title.split())
+
+
+@pytest.mark.parametrize("title,max_line_length", [("宽" * 100, 11), ("W" * 200, 19)])
+def test_hierarchy_long_titles_are_bounded_and_full_name_remains_available(title, max_line_length):
+    rendered = _hierarchy_title(title, 160, 12)
+    assert len(rendered.splitlines()) == 2 and rendered.endswith("…")
+    assert all(len(line) <= max_line_length for line in rendered.splitlines())
+    graph = {"root_id": "parent", "nodes": [
+        {"id": "parent", "title": "Parent", "kind": "concept"},
+        {"id": "child", "title": title, "kind": "entity"}],
+        "edges": [{"id": "edge", "source_id": "child", "target_id": "parent", "predicate": "part_of"}]}
+    child = graph_options(graph, layout="hierarchy")["series"][0]["data"][1]
+    assert child["name"] == title and title in child["tooltip_text"]
+
+
+@pytest.mark.parametrize("dark", [False, True])
+def test_hierarchy_selection_highlights_relationships_without_relayout(dark):
+    graph = {"root_id": "b", "nodes": [
+        {"id": node, "title": node, "kind": "concept"} for node in "abcd"],
+        "edges": [{"id": source + target, "source_id": source, "target_id": target, "predicate": "part_of"}
+                  for source, target in [("a", "b"), ("c", "b"), ("d", "c")]]}
+    initial = graph_options(graph, layout="hierarchy", dark=dark)["series"][0]
+    selected = graph_options(graph, layout="hierarchy", dark=dark, selected="a")["series"][0]
+    edges = {edge["id"]: edge for edge in selected["links"]}
+    assert edges["ab"]["lineStyle"]["opacity"] > edges["cb"]["lineStyle"]["opacity"]
+    assert edges["ab"]["lineStyle"]["width"] > edges["cb"]["lineStyle"]["width"]
+    assert [(edge["source"], edge["target"]) for edge in selected["links"]] == [("a", "b"), ("c", "b"), ("d", "c")]
+    assert {node["id"]: (node["x"], node["y"]) for node in initial["data"]} == {
+        node["id"]: (node["x"], node["y"]) for node in selected["data"]}
 
 
 def test_detail_labels_and_reduced_motion_preserve_selection_and_manual_positions():

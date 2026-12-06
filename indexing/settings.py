@@ -115,7 +115,7 @@ class McpSettings(BaseModel):
 
 
 class OcrOptionalPayload(BaseModel):
-    """PaddleOCR 兼容服务的解析参数（job 接口的 optionalPayload 字段）。
+    """PaddleOCR 解析参数（云端 optionalPayload 或本地请求体顶层字段）。
 
     None 表示不发送该字段，由服务端应用默认值；显式 True/False 才覆盖。
     字段表与官方云服务（PaddleX serving schema paddleocr_vl.InferRequest）对齐，
@@ -177,13 +177,15 @@ class OcrSettings(BaseModel):
 
     provider 选择解析后端：
     - "paddle": PaddleOCR 兼容服务，版面还原并产出插图（异步作业接口）
+    - "paddle_local": PaddleOCR 官方本地服务（同步 /layout-parsing 接口）
     - "vlm": 自定义多模态模型，逐页图片转 Markdown（OpenAI chat/completions 接口），不产出插图
     - "mineru": mineru.net 精准解析 API，版面还原并产出插图（文件上传 + 批量结果接口）
+    - "mineru_local": MinerU 4.1+ 本地 Tasks API
 
-    所选后端的凭据填全时才启用。MinerU 未填 Token 同样视为未配置，
-    与其他后端一样回落到本地 PyMuPDF 文本层，不做静默降级。
+    所选后端配置完整时才启用；本地服务仅要求地址，认证可选。
+    未配置完整时回落到本地 PyMuPDF 文本层。
     """
-    provider: str = "paddle"  # paddle | vlm | mineru
+    provider: str = "paddle"  # paddle | paddle_local | vlm | mineru | mineru_local
 
     # PaddleOCR 兼容服务
     # 预置官方云服务地址，用户只需再填访问令牌即可启用；留空则回落本地解析
@@ -191,6 +193,11 @@ class OcrSettings(BaseModel):
     api_key: str = ""  # 访问令牌
     model: str = "PaddleOCR-VL"  # PaddleOCR-VL | PP-StructureV3
     payload: OcrOptionalPayload = OcrOptionalPayload()  # 解析参数（optionalPayload）
+
+    # PaddleOCR 官方本地服务；模型与推理参数由已部署的服务决定
+    paddle_local_base_url: str = "http://127.0.0.1:8080"
+    paddle_local_api_key: str = ""  # 可选 Bearer Token，按自建网关配置填写
+    paddle_local_timeout: float = Field(default=300.0, gt=0)  # 单次同步请求超时（秒）
 
     # 自定义多模态模型（OpenAI 兼容）
     vlm_base_url: str = ""  # 如 https://api.example.com/v1
@@ -204,6 +211,13 @@ class OcrSettings(BaseModel):
     mineru_model_version: str = "vlm"  # pipeline | vlm；官方默认 pipeline，vlm 解析质量更好
     mineru_is_ocr: bool = False  # 强制走 OCR，扫描件解析不出内容时开启
     mineru_language: str = "ch"  # 文档语言，仅影响 OCR 阶段；取值见 MINERU_LANGUAGES
+
+    # MinerU 官方本地服务；独立于 mineru.net 云端凭据
+    mineru_local_base_url: str = "http://127.0.0.1:8000"
+    mineru_local_api_key: str = ""  # 可选 Bearer Token
+    mineru_local_timeout: float = Field(default=7200.0, gt=0)  # 总任务等待时间（秒）
+    mineru_local_tier: Literal["auto", "flash", "basic", "standard", "advanced"] = "auto"
+    mineru_local_ocr_mode: Literal["auto", "txt", "ocr"] = "auto"
 
 
 class OfficeSettings(BaseModel):
@@ -419,11 +433,15 @@ def get_performance_config() -> PerformanceSettings:
 
 
 def get_pdf_parser(config: OcrSettings | None = None) -> str:
-    """返回 PDF 解析后端: "paddle" | "vlm" | "mineru" | "local"。
+    """返回配置完整的 PDF 解析后端，否则使用本地 PyMuPDF 文本层。
 
     所选后端的凭据填全时才启用，否则回落到本地 PyMuPDF 文本层。
     """
     ocr = config or get_ocr_config()
+    if ocr.provider == "paddle_local":
+        return "paddle_local" if ocr.paddle_local_base_url.strip() else "local"
+    if ocr.provider == "mineru_local":
+        return "mineru_local" if ocr.mineru_local_base_url.strip() else "local"
     if ocr.provider == "vlm":
         if ocr.vlm_base_url.strip() and ocr.vlm_api_key.strip() and ocr.vlm_model.strip():
             return "vlm"

@@ -171,11 +171,8 @@ def _find_elements(element, type_name):
     return found
 
 
-def test_ocr_provider_toggle_keeps_label_case(knowledge_base):
-    """Quasar 按钮默认 text-transform: uppercase（PaddleOCR 会显示成 PADDLEOCR）。
-
-    解析后端选项是产品名，必须保持原样，故带上 no-caps。
-    """
+def test_ocr_provider_select_has_labels_and_current_value(knowledge_base):
+    """后端使用带可访问标签的单选下拉，产品名称保持原样。"""
     from nicegui import ui
     from app.ui.handlers.settings_handlers import SettingsHandlers
     from app.ui.views import settings_view
@@ -188,14 +185,14 @@ def test_ocr_provider_toggle_keeps_label_case(knowledge_base):
     with ui.column() as container:
         settings_view._render_ocr_settings(form, handlers)
 
-    toggles = _find_elements(container, "Toggle")
-    assert len(toggles) == 1, "解析后端应是一个三选一开关"
-    toggle = toggles[0]
-    assert toggle._props.get("no-caps") is True
-    # 选项顺序与取值由 _values 维护，展示文案即用户看到的原文
-    assert toggle._values == ["paddle", "vlm", "mineru"]
-    labels = [option["label"] for option in toggle._props["options"]]
-    assert "PaddleOCR" in labels[0] and "PADDLEOCR" not in labels[0]
+    selectors = [element for element in _find_elements(container, "Select")
+                 if element._props.get("for") == "setting-ocr_provider"]
+    assert len(selectors) == 1
+    selector = selectors[0]
+    assert selector.value == "mineru"
+    assert selector._props["aria-label"]
+    assert selector._values == ["paddle", "paddle_local", "vlm", "mineru", "mineru_local"]
+    assert "PaddleOCR" in selector.options["paddle"]
 
 
 def test_bundle_collects_formula_symbols(monkeypatch):

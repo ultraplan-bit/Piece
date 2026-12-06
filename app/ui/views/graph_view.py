@@ -773,9 +773,12 @@ class GraphWorkbench(WorkbenchBase):
             return
         self.update_chart()
 
-    async def select(self, kind, ident, *, offset=0, reveal=False):
-        """点选只检查详情；改变探索中心必须由明确操作触发。"""
-        if self.mode == "graph" and (not self.detail or self.detail["record"]["id"] != ident):
+    async def select(self, kind, ident, *, offset=0, reveal=False, center=False):
+        """目录选择同步局部或层级探索中心；画布与详情内点选保留当前探索范围。"""
+        center_local = (center and kind == "object" and self.mode == "graph"
+                        and (not self.overview or self.layout == "hierarchy")
+                        and (self.overview or not self.graph or self.graph.get("root_id") != ident))
+        if self.mode == "graph" and (center_local or not self.detail or self.detail["record"]["id"] != ident):
             if not await self.begin_exploration():
                 return
         self._selection += 1
@@ -814,11 +817,19 @@ class GraphWorkbench(WorkbenchBase):
                         names[endpoint_id] = record["record"]["title"]
             self._endpoint_names = names
         if self.mode == "graph":
-            await self.remember_positions()
-            group = self._projection.get("node_to_group", {}).get(ident) if kind == "object" else None
-            if group:
-                self.expanded_groups.add(group)
-            self.update_chart()
+            if center_local:
+                await self.load_graph(center=True)
+                if generation != self._selection or graph_id != self.graph_id:
+                    return
+                self.refresh_graph_toolbar()
+            else:
+                await self.remember_positions()
+                if generation != self._selection or graph_id != self.graph_id:
+                    return
+                group = self._projection.get("node_to_group", {}).get(ident) if kind == "object" else None
+                if group:
+                    self.expanded_groups.add(group)
+                self.update_chart()
             self.show_inspector()
         else:
             self.refresh_detail()
@@ -841,7 +852,8 @@ class GraphWorkbench(WorkbenchBase):
             if self.graph_id:
                 self.edit_object()
 
-        self.render_catalog(KINDS, "objects", "object", create_object)
+        self.render_catalog(KINDS, "objects", "object", create_object,
+                            on_select=partial(self.select, center=True))
         self.query_input = self._catalog_search
         self.filter_controls = self._catalog_filters
 
@@ -996,9 +1008,11 @@ class GraphWorkbench(WorkbenchBase):
             return
         self._graph_generation += 1
         generation = self._graph_generation
+        selection = self._selection
         graph_id = self.graph_id
         await self.remember_positions()
-        if graph_id != self.graph_id or generation != self._graph_generation:
+        if (graph_id != self.graph_id or generation != self._graph_generation
+                or (center and selection != self._selection)):
             return
         root = self.selected_object if center or self.graph is None or self.graph.get("overview") else self.graph["root_id"]
         if not root:
@@ -1014,7 +1028,8 @@ class GraphWorkbench(WorkbenchBase):
         if neighbor_offset:
             params["neighbor_offset"] = neighbor_offset
         incoming = await self.read_graph(service.graph, **params, graph_id=graph_id)
-        if incoming and generation == self._graph_generation and graph_id == self.graph_id:
+        if (incoming and generation == self._graph_generation and graph_id == self.graph_id
+                and (not center or selection == self._selection)):
             if expand and self.graph and filters == self._graph_filters:
                 self.graph["max_nodes"] = min(2000, len(self.graph["nodes"]) + incoming["max_nodes"])
                 self.graph["max_edges"] = min(6000, len(self.graph["edges"]) + incoming["max_edges"])
@@ -1024,10 +1039,11 @@ class GraphWorkbench(WorkbenchBase):
             else:
                 self.graph = incoming
                 self._graph_queries = [deepcopy(params)]
-            self._graph_filters = filters
-            if center:
+            # 替换层级范围时重排（含关系类型、深度变化），保留原根而非详情选中的节点。
+            if center or (self.layout == "hierarchy" and not expand):
                 self.positions = {}
                 self.viewport = {}
+            self._graph_filters = filters
             self.update_chart()
 
     async def load_overview(self, *, center=False, more=False, more_edges=False):
@@ -1358,7 +1374,7 @@ class GraphWorkbench(WorkbenchBase):
     async def expand_selected(self, predicate=None):
         if not await self.begin_exploration():
             return
-        if self.overview:
+        if self.overview or self.layout == "hierarchy":
             rebuild = self.layout == "sphere3d"
             self.restore_hierarchy_filters()
             self.layout = "auto"

@@ -8,6 +8,7 @@ from collections import defaultdict, deque
 from functools import lru_cache
 import hashlib
 import math
+import re
 
 # 图谱节点只包含 concept / entity，与 Wiki 页面类型分开。
 KINDS = ("concept", "entity")
@@ -303,18 +304,20 @@ def _hierarchy_positions(graph, canvas_size):
                                                 if membership[edge["source_id"]] == group == membership[edge["target_id"]]]})
 
     width, height = canvas_size
-    available_width, available_height = max(200, width - 40), max(180, height - 160)
+    available_width, available_height = max(200, width - 40), max(180, height - 140)
+    # 两侧导航展开时画布可能不足 400px；紧凑卡片仍保留两行可读文字。
+    minimum_width, minimum_height = (90, 36) if width < 440 else (132, 44)
     largest = max((len(nodes) for nodes in ordered_layers.values()), default=1)
     candidates = []
     for columns in range(1, min(8, largest) + 1):
-        card_width = min(184, (available_width - (columns - 1) * 18) / columns)
-        if card_width < 90:
+        card_width = min(208, (available_width - (columns - 1) * 18) / columns)
+        if card_width < minimum_width:
             continue
         content_height = sum(math.ceil(len(nodes) / columns) * 68 - 20 for nodes in ordered_layers.values())
         content_height += max(0, len(ordered_layers) - 1) * 56
         scale = min(1, available_height / max(content_height, 1))
         # 优先保证两行文字的字号，再给名称更宽的空间。
-        score = min(48 * scale, 36) * 20 + card_width
+        score = min(48 * scale, minimum_height) * 20 + card_width
         candidates.append((score, columns, card_width, scale))
     _, columns, card_width, scale = max(candidates, default=(0, 1, 160, 1))
     positions, node_ranks, y = {}, {}, 0.0
@@ -326,13 +329,13 @@ def _hierarchy_positions(graph, canvas_size):
             positions[node] = ((column - (row_count - 1) / 2) * (card_width + 18), y + row * 68)
             node_ranks[node] = rank
         y += rows * 68 - 20 + 56
-    card_height = max(32, 48 * scale)
+    card_height = max(minimum_height, 48 * scale)
     minimum_zoom = 1
     if positions:
         xs, ys = zip(*positions.values())
         span_x, span_y = max(xs) - min(xs), max(ys) - min(ys)
         fit_x = max(1, width - 40 - card_width) / span_x if span_x else 1
-        fit_y = max(1, height - 136 - card_height) / span_y if span_y else 1
+        fit_y = max(1, height - 116 - card_height) / span_y if span_y else 1
         # 先把层间留白分配到真实画布，再由 ECharts 等比渲染；节点卡片不会被拉扁。
         positions = {node: (x * fit_x, y * fit_y) for node, (x, y) in positions.items()}
         row_steps = [b - a for a, b in zip(sorted(set(ys)), sorted(set(ys))[1:])]
@@ -341,26 +344,32 @@ def _hierarchy_positions(graph, canvas_size):
     return positions, cycles, {"ranks": node_ranks, "columns": columns,
                                 "card_width": card_width, "card_height": card_height,
                                 "minimum_zoom": minimum_zoom,
-                                "font_size": max(11, min(13, 13 * scale))}
+                                "font_size": max(12, min(13, 13 * scale))}
 
 
 def _hierarchy_title(title, width, font_size):
-    """两行卡片标题；完整名称仍用于 tooltip 与详情，纯文本不解释为模板。"""
-    lines, current, used = [], "", 0.0
-    capacity = max(30, width - 20)
-    characters = list(str(title).replace("\n", " "))
-    for index, char in enumerate(characters):
-        unit = font_size if ord(char) > 0x2E80 else font_size * 0.58
-        if current and used + unit > capacity:
-            lines.append(current)
-            current, used = "", 0
-            if len(lines) == 2:
-                lines[-1] = lines[-1][:-1] + "…"
-                return "\n".join(lines)
-        current += char
-        used += unit
+    """两行标题优先在词间换行；英文型号和能放下一行的括号内容保持完整。"""
+    capacity = max(24, width - 24)
+
+    def measure(text):
+        return sum(font_size if ord(char) > 0x2E80 else font_size * 0.58 for char in text)
+
+    tokens = re.findall(r"[（(][^（）()\n]*[）)]|[A-Za-z0-9][A-Za-z0-9_./+\-]*|[\u2e80-\u9fff]+|\s+|.",
+                        str(title).replace("\n", " "))
+    lines, current = [], ""
+    for token in tokens:
+        for part in ([token] if measure(token) <= capacity else list(token)):
+            if current and measure(current + part) > capacity:
+                lines.append(current.rstrip())
+                current = ""
+            current += part if current else part.lstrip()
     if current:
-        lines.append(current)
+        lines.append(current.rstrip())
+    if len(lines) > 2:
+        last = lines[1]
+        while last and measure(last + "…") > capacity:
+            last = last[:-1]
+        lines[1] = last.rstrip() + "…"
     return "\n".join(lines[:2])
 
 def _adjacency(graph):
@@ -614,6 +623,9 @@ def graph_options(graph, *, dark=False, selected=None, selected_edge=None, posit
         else:
             metadata["hierarchy_predicate"] = next(iter(predicates), None)
             endpoints = {edge[key] for edge in graph["edges"] for key in ("source_id", "target_id")}
+            # 目录选中的局部中心始终可见，即使它未参与当前筛选的关系。
+            if not graph.get("overview"):
+                endpoints.add(graph.get("root_id"))
             metadata["excluded_nodes"] = [node["id"] for node in graph["nodes"] if node["id"] not in endpoints]
             metadata["excluded_count"] = len(metadata["excluded_nodes"])
             graph = {**graph, "nodes": [node for node in graph["nodes"] if node["id"] in endpoints]}
@@ -630,6 +642,7 @@ def graph_options(graph, *, dark=False, selected=None, selected_edge=None, posit
         computed, metadata["cycles"], hierarchy = _hierarchy_positions(graph, canvas_size)
         metadata["hierarchy_columns"] = hierarchy["columns"]
         metadata["hierarchy_overflow"] = hierarchy["minimum_zoom"] > 1
+        surface = "#1c2128" if dark else "#f8fafc"
     elif layout == "topology":
         computed = graph.get("layout_positions") or _topology_positions(
             tuple(sorted(adjacency)), tuple(sorted((edge["source_id"], edge["target_id"]) for edge in graph["edges"])))
@@ -645,11 +658,12 @@ def graph_options(graph, *, dark=False, selected=None, selected_edge=None, posit
     elif label_density == "focus":
         visible_nodes = {selected, graph.get("root_id")}
         visible_edges = set()
-    if graph.get("overview"):
+    if graph.get("overview") or hierarchy:
         visible_edges = set()
     metadata.update(visible_nodes=len(graph["nodes"]), visible_edges=len(graph["edges"]))
     categories = [*KINDS, *(["group"] if any(node["kind"] == "group" for node in graph["nodes"]) else [])]
     nodes, names = [], {n["id"]: n["title"] for n in graph["nodes"]}
+    selection_accent = None
     for item in graph["nodes"]:
         node_id = item["id"]
         grouped = item["kind"] == "group"
@@ -673,18 +687,37 @@ def graph_options(graph, *, dark=False, selected=None, selected_edge=None, posit
         if hierarchy:
             card_width, card_height = hierarchy["card_width"], hierarchy["card_height"]
             accent = PALETTES[dark][color]
+            if node_id == selected:
+                selection_accent = accent
+            title = _hierarchy_title(item["title"], card_width - 16, hierarchy["font_size"])
+            # 内置 roundRect 会把圆角按宽高分别拉伸；路径以最终卡片尺寸定义 8px 圆角。
+            card = (f"path://M8 0 H{card_width - 8} Q{card_width} 0 {card_width} 8 "
+                    f"V{card_height - 8} Q{card_width} {card_height} {card_width - 8} {card_height} "
+                    f"H8 Q0 {card_height} 0 {card_height - 8} V8 Q0 0 8 0 Z")
+            # rich 没有反斜杠转义；零宽字符只阻断标题中的模板语法，不改原始名称。
+            display_title = title.replace("{", "{\u200b").replace("\n", "\n{marker|} ")
+            marker = "●" if item["kind"] == "concept" else "■"
             nodes[-1].update({"hierarchy_rank": hierarchy["ranks"][node_id],
-                              "hierarchy_label": _hierarchy_title(item["title"], card_width, hierarchy["font_size"]),
-                              "symbol": "roundRect" if item["kind"] == "concept" else "rect",
+                              "hierarchy_label": title,
+                              "symbol": card,
                               "symbolSize": [card_width, card_height],
-                              "itemStyle": {"color": (("#273442", "#3b302b") if dark else ("#eef5fc", "#fff5ee"))[color],
-                                            "borderColor": accent if node_id == selected else (("#617c99", "#96745f") if dark else ("#aac1da", "#dfbda7"))[color],
-                                            "borderWidth": 2 if node_id == selected else 1},
+                              "itemStyle": {"color": (("#263b51", "#40352d") if dark else ("#edf5ff", "#fff4eb"))[color] if node_id == selected else ("#252d38" if dark else "#ffffff"),
+                                            "borderColor": accent if node_id == selected else ("#465363" if dark else "#d6e0eb"),
+                                            "borderWidth": 1.8 if node_id == selected else 1,
+                                            "shadowBlur": 8 if node_id == selected else 3,
+                                            "shadowOffsetY": 2,
+                                            "shadowColor": "rgba(0,0,0,0.16)" if dark else "rgba(35,55,80,0.07)"},
                               "label": {"show": True, "position": "inside", "color": ink,
-                                        "fontSize": hierarchy["font_size"], "lineHeight": max(14, hierarchy["font_size"] + 2),
-                                        "width": card_width - 16, "height": card_height - 4,
+                                        "formatter": "{marker|" + marker + "} " + display_title,
+                                        "fontSize": hierarchy["font_size"], "lineHeight": 16 if card_height < 44 else 17,
+                                        "fontFamily": '"Segoe UI", "Microsoft YaHei", sans-serif',
+                                        "align": "left", "verticalAlign": "middle",
+                                        "offset": [12 - card_width / 2, 0],
+                                        "width": card_width - 24,
+                                        "rich": {"marker": {"color": accent, "fontSize": 10, "width": 10}},
                                         "overflow": "truncate"},
-                              "emphasis": {"itemStyle": {"borderColor": accent, "borderWidth": 2},
+                              "emphasis": {"scale": False,
+                                           "itemStyle": {"borderColor": accent, "borderWidth": 1.8},
                                            "label": {"show": True}}})
 
     edges, pairs = [], {}
@@ -697,18 +730,22 @@ def graph_options(graph, *, dark=False, selected=None, selected_edge=None, posit
             edge_name += " × " + str(edge["relation_count"])
         arrow = " ↔ " if edge.get("symmetric") else " → "
         focused = edge["id"] == selected_edge
+        related = bool(hierarchy) and selected in (edge["source_id"], edge["target_id"])
         cycle = cycle_by_node.get(edge["source_id"])
         cycle = cycle if cycle and cycle == cycle_by_node.get(edge["target_id"]) else None
         edges.append({**edge, "id": edge["id"], "source": edge["source_id"], "target": edge["target_id"], "name": edge_name,
                       "relation_ids": edge.get("relation_ids", [edge["id"]]), "cycle_id": cycle,
                       "label": {"show": focused or edge["id"] in visible_edges, "formatter": edge_name},
-                      "emphasis": {"label": {"show": True}},
+                      "emphasis": {"label": {"show": not bool(hierarchy)}},
                       "symbol": ["none", "none" if edge.get("symmetric") else "arrow"],
-                      "lineStyle": {"width": 1.8 if focused else 0.9, "opacity": 0.9 if focused else 0.42,
+                      "lineStyle": {"width": 1.8 if focused or related else 0.9,
+                                    "opacity": 0.9 if focused or related else (0.34 if hierarchy else 0.42),
                                     "curveness": (0.06 if layout == "hierarchy" else 0.12) + ordinal * 0.12,
                                     "type": "dashed" if cycle else "solid",
                                     "color": ("#c34a44" if edge.get("predicate") == "contradicts" else "#32826b") if focused and edge.get("predicate") in ("supports", "contradicts") else ("#8b9299" if dark else "#7b858e")},
                       "tooltip_text": names[edge["source_id"]] + arrow + names[edge["target_id"]] + " · " + edge_name})
+        if related:
+            edges[-1]["lineStyle"]["color"] = selection_accent
     return {"backgroundColor": surface, "animation": not reduced_motion, "piece_meta": metadata,
             "animationDuration": 160, "animationDurationUpdate": 320,
             "animationEasingUpdate": "cubicOut",
@@ -716,7 +753,8 @@ def graph_options(graph, *, dark=False, selected=None, selected_edge=None, posit
             "tooltip": {"renderMode": "html", "enterable": False, "confine": True,
                         "extraCssText": "max-width:320px;white-space:normal;overflow-wrap:anywhere",
                         ":formatter": "p => { const el = document.createElement('div'); el.textContent = p.data.tooltip_text || ''; return el; }"},
-            "legend": {"data": [{"name": label(k), "icon": ("roundRect" if k == "concept" else "rect") if hierarchy else TYPE_MARKS.get(k, (0, "roundRect"))[1]} for k in categories],
+            "legend": {"data": [{"name": label(k), "icon": TYPE_MARKS.get(k, (0, "roundRect"))[1]} for k in categories],
+                       **({"itemWidth": 8, "itemHeight": 8, "itemGap": 18} if hierarchy else {}),
                        "bottom": 4, "textStyle": {"color": ink}, "selectedMode": False},
             "series": [{"id": "knowledge", "type": "graph", "layout": "none", "roam": True,
                         "pieceHierarchy": bool(hierarchy),
@@ -728,11 +766,12 @@ def graph_options(graph, *, dark=False, selected=None, selected_edge=None, posit
                         "preserveAspect": True,
                         "nodeScaleRatio": 0 if hierarchy else 0.6,
                         # 上下留白要给径向朝外的标签留出空间，否则靠边的标签会被画布裁掉。
-                        "top": 88 + hierarchy["card_height"] / 2 if hierarchy else 48,
-                        "bottom": 48 + hierarchy["card_height"] / 2 if hierarchy else 64,
+                        "top": 76 + hierarchy["card_height"] / 2 if hierarchy else 48,
+                        "bottom": 40 + hierarchy["card_height"] / 2 if hierarchy else 64,
                         "left": 20 + hierarchy["card_width"] / 2 if hierarchy else "10%",
                         "right": 20 + hierarchy["card_width"] / 2 if hierarchy else "10%",
                         "draggable": True, "data": nodes, "links": edges,
+                        **({"edgeSymbolSize": [0, 5]} if hierarchy else {}),
                         # 全局标签从首次渲染起避让；不能等缩放改变标签数量后才启用。
                         **({"labelLayout": {"hideOverlap": True}} if layout == "topology" else {}),
                         "label": {":formatter": "p => p.data.hierarchy_label ?? p.data.name"},

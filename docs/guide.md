@@ -93,6 +93,52 @@ piece file list --json --help
 
 导入后先检查卡片正文，再到 **工具与集成 → 召回测试** 输入问题、查看候选。解析不准时可以修正标题和正文；能查看原页的文件，也可以并排对照。
 
+### 接入 PaddleOCR 本地服务
+
+在 **设置 → PDF 解析设置** 选择「PaddleOCR 本地服务」，填写已部署服务的根地址，例如 `http://127.0.0.1:8080`。无认证的服务可将 Bearer Token 留空；默认单次请求超时为 300 秒。Piece 提供 HTTP 接入，模型部署由你管理。
+
+本地完整解析服务在启动时通过 `--pipeline` 或 YAML 选定模型。`/layout-parsing` 没有 `model` 参数，也没有统一的当前模型查询接口；切换模型需修改服务部署配置，或填写另一模型服务的地址。`/health` 仅表示服务健康，不能据此显示模型名称。
+
+设置页提供常用解析选项：方向/扭曲矫正、图表/印章识别、图片区域 OCR 和忽略标签，并未罗列全部官方参数。图片区域 OCR 仅适用于 PaddleOCR-VL；PP-StructureV3 的表格/公式识别、文字行方向及其他高级选项，可通过 `ocr.payload.extra_payload` 按部署版本的字段配置。参数依据为官方 [PaddleOCR-VL 请求定义](https://github.com/PaddlePaddle/PaddleX/blob/d4505dd6ae878c7ce73d0d35e5dddd57095e625d/paddlex/inference/serving/schemas/paddleocr_vl.py)与 [PP-StructureV3 请求定义](https://github.com/PaddlePaddle/PaddleX/blob/d4505dd6ae878c7ce73d0d35e5dddd57095e625d/paddlex/inference/serving/schemas/pp_structurev3.py)。
+
+CLI 也可用以下 JSON 补丁保存配置：
+
+```json
+{
+  "ocr": {
+    "provider": "paddle_local",
+    "paddle_local_base_url": "http://127.0.0.1:8080",
+    "paddle_local_api_key": "",
+    "paddle_local_timeout": 300
+  }
+}
+```
+
+将补丁保存为 `paddle-local.json`，服务运行时执行 `piece config update --input paddle-local.json`；按需用 `piece config test ocr` 测试连接。
+
+接入遵循 [PaddleOCR-VL 官方服务化调用示例](https://www.paddleocr.ai/latest/version3.x/pipeline_usage/PaddleOCR-VL.html)：向 `/layout-parsing` 同步 POST JSON，`file` 为 PDF 的 Base64 内容、`fileType` 为 `0`，从 `result.layoutParsingResults` 中读取每页的 `markdown.text` 和 `markdown.images`。解析参数复用 `ocr.payload`，以 camelCase 顶层字段发送；部署版本不支持的参数应保持「跟随服务」。云端「PaddleOCR 云服务」继续使用独立的异步作业接口与配置。
+
+### 接入 MinerU 本地服务
+
+在 **设置 → PDF 解析设置** 选择「MinerU 本地服务」，填写 MinerU 4.1+ API 服务根地址，例如 `http://127.0.0.1:8000`。此服务需要提供 `/v1/tasks`；地址应指向 MinerU 主 API 服务，无需另启 `file-parse-server`。模型部署由你管理。
+
+```json
+{
+  "ocr": {
+    "provider": "mineru_local",
+    "mineru_local_base_url": "http://127.0.0.1:8000",
+    "mineru_local_api_key": "",
+    "mineru_local_timeout": 7200,
+    "mineru_local_tier": "auto",
+    "mineru_local_ocr_mode": "auto"
+  }
+}
+```
+
+将补丁保存为 `mineru-local.json`，服务运行时执行 `piece config update --input mineru-local.json`。无认证服务可将 Bearer Token 留空；`tier=auto` 由服务端选择档位，其他可选值为 `flash/basic/standard/advanced`，须由当前部署提供。`ocr_mode` 可选 `auto/txt/ocr`；`timeout` 为等待任务完成的总秒数。可用设置页或 `piece config test ocr` 检查连接。
+
+接入参考 [MinerU 4.1 官方 Tasks API](https://github.com/opendatalab/MinerU/blob/mineru-4.1.0-released/docs/zh/usage/tasks.md)，按创建任务、上传文件、查询状态、下载结果的流程调用。PDF 逐页提交，保留原始页码，读取结果包中的 Markdown 与插图。旧版 `/file_parse` 服务需升级到提供 `/v1/tasks` 的版本后使用此后端。
+
 ### 分类、迁入与导出
 
 - 用层级集合组织成「论文 → 检索增强」等范围。父集合默认包含子集合中的文件，一份文件可归入多个集合。
@@ -233,7 +279,7 @@ Windows 版关闭窗口不会停止后台服务，要完全退出请在系统托
 
 升级或迁移前，完全退出后备份整个数据目录，包含 SQLite 数据库和 `wiki/` Markdown。不要只复制数据库，也不要因为 Wiki 索引可重建就省略其他数据库数据。
 
-**v0.1.3 不兼容 v0.1.2 及更早版本的旧数据库，也不提供自动迁移。** 请保留旧版程序和完整数据备份；体验新版请解压到新目录，并使用空数据目录，不要将旧 `data/` 复制到新版程序旁或覆盖旧版安装。
+**v0.1.3 及后续版本不兼容 v0.1.2 及更早版本的旧数据库，也不提供自动迁移。** 请保留旧版程序和完整数据备份；体验新版请解压到新目录，并使用空数据目录，不要将旧 `data/` 复制到新版程序旁或覆盖旧版安装。
 
 ### WebDAV 同步
 

@@ -120,7 +120,8 @@ def test_settings_drafts_group_save_restart_and_keyboard(app_page):
     expect(port).to_have_value(str(original["mcp"]["port"] + 10))
 
     _setting(page, t("settings_ocr.title"))
-    page.get_by_role("button", name=t("settings_ocr.provider_mineru"), exact=True).click()
+    page.get_by_role("combobox", name=t("settings_ocr.provider"), exact=True).click()
+    page.get_by_role("option", name=t("settings_ocr.provider_mineru"), exact=True).click()
     page.set_viewport_size({"width": 1000, "height": 760})
     expect(page.get_by_text(t("settings_ocr.third_party_warning"), exact=True)).to_be_visible()
     assert page.locator(".settings-workspace").evaluate("el => el.scrollWidth <= el.clientWidth + 1")
@@ -137,6 +138,61 @@ def test_settings_drafts_group_save_restart_and_keyboard(app_page):
     expect(address).to_have_value(original["embedding"]["base_url"])
     page.set_viewport_size({"width": 1440, "height": 960})
     page.screenshot(path=str(service["path"] / "settings-embedding.png"))
+
+
+def test_parser_select_restores_focus_and_saves_without_obscuring_labels(app_page):
+    page, service = app_page
+    expect = playwright.expect
+    original = _saved(service)["ocr"]["provider"]
+    page.keyboard.press("Control+,")
+    _setting(page, t("settings_ocr.title"))
+    row = page.locator('[data-setting-key="ocr_provider"]')
+    provider = row.get_by_role("combobox", name=t("settings_ocr.provider"), exact=True)
+
+    provider.click()
+    page.get_by_role("option", name=t("settings_ocr.provider_paddle_local"), exact=True).click()
+    expect(page.get_by_role("textbox", name=t("settings_ocr.paddle_local_base_url"), exact=True)).to_be_visible()
+    expect(row).to_contain_text(t("settings.modified"))
+    row.get_by_role("button", name=t("settings.restore_field"), exact=True).click()
+    expect(row).to_contain_text(t(f"settings_ocr.provider_{original}"))
+    expect(provider).to_be_focused()
+    expect(page.locator("[data-settings-save]")).to_be_disabled()
+    # 恢复后只聚焦控件，整行不再叠加遮住标签的内阴影竖线。
+    assert row.evaluate("el => getComputedStyle(el).boxShadow") == "none"
+    assert row.evaluate("el => parseFloat(getComputedStyle(el).borderLeftWidth)") == 0
+
+    provider.click()
+    page.get_by_role("option", name=t("settings_ocr.provider_mineru_local"), exact=True).click()
+    address = page.get_by_role("textbox", name=t("settings_ocr.mineru_local_base_url"), exact=True)
+    expect(address).to_be_visible()
+    address.fill("http://127.0.0.1:8999")
+    page.locator("[data-settings-save]").click()
+    expect(page.locator("[data-settings-save]")).to_be_disabled()
+    saved = _saved(service)["ocr"]
+    assert saved["provider"] == "mineru_local"
+    assert saved["mineru_local_base_url"] == "http://127.0.0.1:8999"
+    assert saved["mineru_local_api_key"] == ""
+
+    page.set_viewport_size({"width": 1000, "height": 760})
+    expect(provider).to_be_visible()
+    expect(row).to_contain_text(t("settings_ocr.provider_mineru_local"))
+    assert page.locator(".settings-workspace").evaluate("el => el.scrollWidth <= el.clientWidth + 1")
+    assert row.evaluate("el => el.scrollWidth <= el.clientWidth + 1")
+    assert row.evaluate("""el => {
+        const control = el.querySelector('.q-field__control').getBoundingClientRect();
+        const text = el.querySelector('.q-field__native > span').getBoundingClientRect();
+        return text.top >= control.top && text.bottom <= control.bottom;
+    }"""), "当前后端名称应完整显示在下拉框内"
+    page.locator(".settings-workspace").screenshot(path=str(service["path"] / "settings-parser-select.png"))
+
+    _setting(page, t("settings.appearance"))
+    page.get_by_role("button", name=t("settings_appearance.theme_dark"), exact=True).click()
+    expect(page.locator("body")).to_have_class(re.compile("body--dark"))
+    page.set_viewport_size({"width": 1440, "height": 960})
+    _setting(page, t("settings_ocr.title"))
+    expect(row).to_contain_text(t("settings_ocr.provider_mineru_local"))
+    expect(address).to_have_value("http://127.0.0.1:8999")
+    page.locator(".settings-workspace").screenshot(path=str(service["path"] / "settings-parser-select-dark.png"))
 
 
 def test_integration_export_logs_and_sync_navigation(app_page):

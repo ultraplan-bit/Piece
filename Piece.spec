@@ -9,7 +9,7 @@ Piece PyInstaller 打包配置
     dist/Piece/
     ├── Piece.exe
     ├── piece-cli.exe
-    ├── _internal/
+    ├── lib/
     └── ...
 """
 
@@ -154,6 +154,8 @@ hiddenimports = [
     'langchain_core',
     'langchain_openai',
     'langgraph',
+    # tiktoken 通过 pkgutil 动态发现编码器；显式收集也保留其 namespace 目录。
+    'tiktoken_ext.openai_public',
     # 其他
     'pydantic',
     'httpx',
@@ -197,8 +199,15 @@ a = Analysis(
     win_no_prefer_redirects=False,
     win_private_assemblies=False,
     cipher=block_cipher,
-    noarchive=False,
+    # 两个启动器共用 lib/ 下的 Python 字节码，避免各内嵌一份完整 PYZ。
+    noarchive=True,
 )
+
+# NiceGUI 的默认 hook 会全量收集组件资源；仅排除浏览器调试用的源码映射。
+a.datas = [
+    entry for entry in a.datas
+    if not (entry[0].replace('\\', '/').startswith('nicegui/') and entry[0].endswith('.map'))
+]
 
 pyz = PYZ(a.pure, a.zipped_data, cipher=block_cipher)
 

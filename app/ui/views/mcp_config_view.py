@@ -36,6 +36,9 @@ _DERIVED_SERVICES = ("piece-zotero", "piece-graph", "piece-wiki")
 # 未显式选择服务时写入配置的默认集合。
 _DEFAULT_SERVICES = ("piece-kb", "piece-index")
 
+# 总览页展示的常用客户端快捷入口（按 ID 查自 MCP_CLIENTS）。
+_QUICK_CLIENT_IDS = ("claude_code", "cursor", "vscode", "openai_codex", "cherrystudio", "zed")
+
 
 # MCP 客户端配置模板
 # 使用 {port} 占位符，运行时替换为实际端口
@@ -812,21 +815,23 @@ def render_mcp_config_middle(
                             )
                     for client in clients:
                         is_selected = selected_client["value"] == client["id"]
-                        row_classes = "w-full px-3 py-2 rounded-md " + (
+                        row_classes = "mcp-client-btn flex-1 min-w-0 px-3 py-2 rounded-md " + (
                             "theme-selected" if is_selected else "theme-hover"
                         )
-                        with ui.row().classes("w-full items-center flex-nowrap gap-0"):
+                        with ui.row().classes("w-full items-center flex-nowrap gap-0.5"):
                             with ui.button(
-                                on_click=partial(on_select_client, client["id"])
-                            ).props("flat no-caps align=left no-ripple").classes(row_classes + " flex-1 min-w-0") as button:
+                                color=None,
+                                on_click=partial(on_select_client, client["id"]),
+                            ).props("flat no-caps align=left no-ripple").classes(row_classes) as button:
                                 button.props("aria-current=true" if is_selected else "")
-                                with ui.row().classes("w-full items-center gap-2"):
-                                    ui.icon(client["icon"], size="xs").classes("theme-text-muted")
-                                    ui.label(client["name"]).classes("text-sm theme-text")
+                                with ui.row().classes("w-full min-w-0 items-center flex-nowrap gap-2"):
+                                    ui.icon(client["icon"], size="xs").classes("theme-text-muted shrink-0")
+                                    ui.label(client["name"]).classes("flex-1 min-w-0 text-sm theme-text truncate text-left")
+                                button.tooltip(client["name"])
                             pin_text = t("mcp_config.unpin" if client["id"] in pinned else "mcp_config.pin")
-                            ui.button(icon="push_pin", on_click=partial(toggle_pin, client["id"])).props(
+                            ui.button(icon="push_pin", color=None, on_click=partial(toggle_pin, client["id"])).props(
                                 f'flat dense round size=xs aria-label="{pin_text} {client["name"]}" aria-pressed={str(client["id"] in pinned).lower()}').classes(
-                                    "theme-text-accent" if client["id"] in pinned else "theme-text-muted").tooltip(pin_text)
+                                    "shrink-0 " + ("theme-text-accent" if client["id"] in pinned else "theme-text-muted")).tooltip(pin_text)
 
             ui_refs["client_list"] = client_list
             client_list()
@@ -849,10 +854,10 @@ def _settings_handler(callback):
     return open_settings
 
 
-async def _copy_config_text(text: str) -> bool:
+async def _copy_config_text(text: str, copied_key: str = "mcp_config.copied") -> bool:
     ok = await _write_clipboard(text)
     ui.notify(
-        t("mcp_config.copied") if ok else t("mcp_config.copy_failed"),
+        t(copied_key) if ok else t("mcp_config.copy_failed"),
         type="positive" if ok else "negative",
     )
     return ok
@@ -964,16 +969,81 @@ def _render_client_config(client: dict, selected_client: dict) -> None:
         ui.label(t("mcp_config.notice")).classes("text-xs theme-text-muted")
 
 
+def _render_mcp_overview(on_select_client: Callable[[str], None] | None = None) -> None:
+    """未选中客户端时的服务总览：直接展示本机 MCP 端点实时状态与常用客户端入口。"""
+    settings = get_settings()
+    ports = get_service_ports()
+    authentication = {
+        SERVICE_NAMES[service]: is_mcp_auth_enabled(service)
+        for service in SERVICE_NAMES if SERVICE_NAMES[service] in ports
+    }
+    from indexing.services.config_service import mcp_service_status
+    service_ids = {name: key for key, name in SERVICE_NAMES.items()}
+    clients_by_id = {c["id"]: c for c in MCP_CLIENTS}
+    quick_clients = [clients_by_id[cid] for cid in _QUICK_CLIENT_IDS if cid in clients_by_id]
+
+    with ui.column().classes("w-full p-5 gap-5 mcp-overview"):
+        with ui.column().classes("w-full gap-2"):
+            with ui.row().classes("tool-steps w-full items-center gap-2"):
+                for number, label in enumerate(("mcp_config.step_client", "mcp_config.step_services", "mcp_config.step_copy", "mcp_config.step_connect"), 1):
+                    ui.label(f"{number} · {t(label)}").classes("text-xs theme-text-secondary")
+            ui.label(t("mcp_config.overview_intro")).classes("text-xs theme-text-muted")
+
+        if on_select_client is not None and quick_clients:
+            with ui.column().classes("w-full gap-2"):
+                ui.label(t("mcp_config.quick_clients_heading")).classes("text-xs font-semibold theme-text-muted")
+                with ui.row().classes("w-full flex-wrap gap-2"):
+                    for item in quick_clients:
+                        ui.button(
+                            item["name"],
+                            icon=item["icon"],
+                            color=None,
+                            on_click=partial(on_select_client, item["id"]),
+                        ).props(
+                            f'flat dense no-caps aria-label="{t("mcp_config.configure_client", name=item["name"])}"'
+                        ).classes("mcp-quick-client")
+
+        with ui.column().classes("w-full gap-1 pt-3").style("border-top: 1px solid var(--border-color)"):
+            ui.label(t("mcp_config.overview_services_heading")).classes("text-xs font-semibold theme-text-muted pb-1")
+            for service in MCP_SERVICES:
+                name = service["name"]
+                url = f"http://127.0.0.1:{ports[name]}/mcp"
+                purpose = t(f"mcp_config.{service['key']}_purpose")
+                auth_state = t("mcp_config.auth_on" if authentication[name] else "mcp_config.auth_off")
+                actual = mcp_service_status(service_ids[name])
+                state_text = t(f"mcp_config.listener_{actual['status'] if actual else 'unavailable'}")
+                with ui.column().classes("mcp-overview-row w-full gap-1"):
+                    with ui.row().classes("w-full items-center justify-between gap-2 flex-nowrap"):
+                        ui.label(t(f"mcp_config.{service['key']}")).classes("text-sm font-medium theme-text min-w-0")
+                        ui.label(f"{auth_state} · {state_text}").classes("text-xs theme-text-muted shrink-0")
+                    ui.label(purpose).classes("text-xs theme-text-muted")
+                    with ui.row().classes("w-full items-center gap-1 flex-nowrap"):
+                        ui.label(url).classes("mcp-endpoint-url min-w-0")
+                        ui.button(
+                            icon="content_copy",
+                            color=None,
+                            on_click=partial(_copy_config_text, url, "mcp_config.url_copied"),
+                        ).props(
+                            f'flat dense size=xs aria-label="{t("mcp_config.copy_url")} {name}"'
+                        ).classes("theme-text-muted shrink-0").tooltip(t("mcp_config.copy_url"))
+            if not settings.mcp.zotero_enabled:
+                ui.label(t("zotero.mcp_off")).classes("text-xs theme-text-muted pt-2")
+
+        ui.label(t("mcp_config.notice")).classes("text-xs theme-text-muted")
+
+
 def render_mcp_config_right(
     selected_client: dict,
     on_open_settings: Callable[[], object] | None = None,
+    on_select_client: Callable[[str], None] | None = None,
 ):
     """
-    渲染 MCP 配置右栏（服务选择、配置入口、配置内容）
+    渲染 MCP 配置右栏（未选客户端时展示服务总览；选中后展示服务选择、配置入口与配置内容）
 
     Args:
         selected_client: 选中的客户端 {"value": str | None}
         on_open_settings: 「MCP 服务设置」回调（同步或异步）；None 时不显示入口
+        on_select_client: 快捷选择客户端回调；None 时不展示快捷客户端按钮
     """
     with ui.column().classes("flex-1 h-full flex flex-col theme-content gap-0"):
         client = _selected_client(selected_client)
@@ -1001,9 +1071,7 @@ def render_mcp_config_right(
         area = ui.scroll_area(on_scroll=lambda event: scrolls.update({scroll_key: event.vertical_position})).classes("flex-1")
         with area:
             if client is None:
-                with ui.column().classes("w-full h-full items-center justify-center"):
-                    ui.icon("settings_input_component", size="lg").classes("theme-text-muted")
-                    ui.label(t("mcp_config.select_client")).classes("text-sm mt-2 theme-text-muted")
+                _render_mcp_overview(on_select_client=on_select_client)
             else:
                 _render_client_config(client, selected_client)
         ui.timer(0.05, lambda: area.scroll_to(pixels=position), once=True)

@@ -387,7 +387,13 @@
     "wiki": "Wiki",
     "graph": "Knowledge graph",
     "tools_integrations": "Integrations",
-    "tools_diagnostics": "Diagnostics"
+    "tools_diagnostics": "Diagnostics",
+    "mcp_status_ready": "MCP · {ready}/{total} ready",
+    "mcp_status_failed": "MCP · {count} failed",
+    "mcp_status_pending": "MCP · Applying",
+    "mcp_status_disabled": "MCP · Disabled",
+    "mcp_status_unavailable": "MCP · Not loaded",
+    "mcp_status_hint": "{status} (local listener state; click to open MCP Config)"
   },
   "stats": {
     "loading": "Loading...",
@@ -1027,12 +1033,18 @@
     "step_copy": "Copy configuration",
     "step_connect": "Connect in client",
     "after_copy": "Configuration copied. Follow the instructions above to paste it into your client, then check the connection there.",
-    "connection_note": "These are Piece service states. Check your client for its connection result."
+    "connection_note": "These are Piece service states. Check your client for its connection result.",
+    "overview_intro": "Select an AI client on the left to generate its config, or inspect local MCP service endpoints below.",
+    "quick_clients_heading": "Common clients",
+    "configure_client": "Configure {name}",
+    "overview_services_heading": "Local MCP service endpoints",
+    "copy_url": "Copy endpoint URL",
+    "url_copied": "Endpoint URL copied to clipboard"
   },
   "skills": {
     "title": "Skill Export",
     "empty": "No built-in skills found",
-    "select_skill": "Select a skill on the left to view it",
+    "select_skill": "Select a skill on the left or below to view it, or export all directly",
     "export_title": "Export to Directory",
     "cli_prefix": "CLI command prefix",
     "cli_prefix_hint": "Exported skills embed this prefix; re-export after reinstalling, moving the directory, or changing the port or data directory",
@@ -1065,7 +1077,10 @@
     "export_note": "Next: enable or reload the skill in your target client.",
     "choose_directory": "Choose folder",
     "open_directory": "Open export folder",
-    "directory_failed": "Could not open the folder. Check that it still exists."
+    "directory_failed": "Could not open the folder. Check that it still exists.",
+    "overview_heading": "Built-in skills ({count})",
+    "inspect": "View",
+    "inspect_skill": "View {name}"
   },
   "logs": {
     "title": "Logs",

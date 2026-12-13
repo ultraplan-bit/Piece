@@ -70,16 +70,16 @@ def render_skill_middle(
                         row_classes = "w-full px-3 py-2 rounded-md " + (
                             "theme-selected" if is_selected else "theme-hover"
                         )
-                        with ui.button(on_click=partial(on_select_skill, skill["id"])).props(
+                        with ui.button(color=None, on_click=partial(on_select_skill, skill["id"])).props(
                             "flat no-caps align=left no-ripple"
                         ).classes(row_classes):
-                            with ui.column().classes("w-full gap-0"):
-                                with ui.row().classes("w-full items-center gap-2"):
-                                    ui.icon("extension", size="xs").classes("theme-text-muted")
-                                    ui.label(skill["name"]).classes("text-sm theme-text")
+                            with ui.column().classes("w-full min-w-0 gap-0"):
+                                with ui.row().classes("w-full min-w-0 items-center flex-nowrap gap-2"):
+                                    ui.icon("extension", size="xs").classes("theme-text-muted shrink-0")
+                                    ui.label(skill["name"]).classes("flex-1 min-w-0 text-sm theme-text truncate text-left")
                                 # 单独占满一行，配合 truncate 生效（flex 行内无法收缩）
                                 ui.label(skill["description"]).classes(
-                                    "w-full text-xs truncate theme-text-muted"
+                                    "w-full text-xs truncate text-left theme-text-muted"
                                 )
 
             ui_refs["skill_list"] = skill_list
@@ -90,14 +90,16 @@ def render_skill_right(
     selected_skill: dict,
     export_state: dict,
     port: int = 8689,
+    on_select_skill=None,
 ):
     """
-    渲染 Skill 右栏（导出区 + 详情预览）
+    渲染 Skill 右栏（导出区 + 内置清单概览或详情预览）
 
     Args:
         selected_skill: 选中的 Skill {"value": str | None}
         export_state: 导出状态；同一字典持久保存 export_dir/busy/上次结果/待覆盖项
         port: 当前服务端口，用于推导 CLI 调用前缀
+        on_select_skill: 从概览列表选中 Skill 的回调；None 时仅展示说明
     """
     client = context.client
     skill = _find_skill(selected_skill["value"])
@@ -362,11 +364,35 @@ def render_skill_right(
                 # 导出区（未选中 Skill 时也可全部导出）
                 export_panel()
 
-                # 详情 / 空态
+                # 详情 / 内置清单概览
                 if skill is None:
-                    with ui.column().classes("w-full h-64 items-center justify-center"):
-                        ui.icon("extension", size="lg").classes("theme-text-muted")
-                        ui.label(t("skills.select_skill")).classes("text-sm mt-2 theme-text-muted")
+                    with ui.column().classes("w-full gap-2 pt-3 skill-overview").style(
+                        "border-top: 1px solid var(--border-color)"
+                    ):
+                        if not SKILLS:
+                            with ui.column().classes("w-full h-40 items-center justify-center"):
+                                ui.icon("extension", size="lg").classes("theme-text-muted")
+                                ui.label(t("skills.empty")).classes("text-sm mt-2 theme-text-muted")
+                        else:
+                            ui.label(t("skills.overview_heading", count=len(SKILLS))).classes(
+                                "text-xs font-semibold theme-text-muted"
+                            )
+                            ui.label(t("skills.select_skill")).classes("text-xs theme-text-muted")
+                            with ui.column().classes("w-full gap-0"):
+                                for item in SKILLS:
+                                    with ui.row().classes("skill-overview-row w-full items-start justify-between gap-3 flex-nowrap"):
+                                        with ui.column().classes("flex-1 min-w-0 gap-1"):
+                                            with ui.row().classes("items-center gap-2"):
+                                                ui.icon("extension", size="xs").classes("theme-text-muted")
+                                                ui.label(item["name"]).classes("text-sm font-medium theme-text")
+                                            ui.label(item["description"]).classes("text-xs theme-text-secondary")
+                                        if on_select_skill is not None:
+                                            ui.button(
+                                                t("skills.inspect"),
+                                                on_click=partial(on_select_skill, item["id"]),
+                                            ).props(
+                                                f'flat dense no-caps size=sm aria-label="{t("skills.inspect_skill", name=item["name"])}"'
+                                            ).classes("theme-text-accent shrink-0")
                 else:
                     # 预览与导出一致：都显示渲染结果（前缀已注入、头部已生成）
                     content = render_skill(skill["id"], prefix, version=version) or ""

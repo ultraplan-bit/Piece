@@ -425,3 +425,40 @@ def test_skill_write_clipboard_timeout_is_failure(monkeypatch):
 
     monkeypatch.setattr(skill_view.ui, "run_javascript", AsyncMock(side_effect=TimeoutError))
     assert asyncio.run(skill_view._write_clipboard("x")) is False
+
+
+def test_mcp_overview_shows_endpoints_and_quick_clients_without_cards(page, knowledge_base):
+    from app.ui.views import mcp_config_view as mcp
+
+    picked = []
+    mcp.render_mcp_config_right({"value": None}, on_select_client=picked.append)
+    assert _find(page, "Card") == []
+    labels = _labels(page)
+    endpoints = [text for text in labels if text.startswith("http://127.0.0.1:") and text.endswith("/mcp")]
+    assert len(endpoints) == 5
+    assert mcp.t("mcp_config.notice") in labels
+    cursor_quick = next(
+        b for b in _find(page, "Button")
+        if b._props.get("aria-label") == mcp.t("mcp_config.configure_client", name="Cursor")
+    )
+    _run(_click(cursor_quick))
+    assert picked == ["cursor"]
+
+
+def test_skill_overview_lists_builtin_skills_and_inspects_without_cards(page, knowledge_base, monkeypatch, tmp_path):
+    from app.ui.views import skill_view
+
+    monkeypatch.setattr(skill_view, "get_default_data_dir", lambda: tmp_path)
+    picked = []
+    skill_view.render_skill_right({"value": None}, {"export_dir": ""}, port=1234, on_select_skill=picked.append)
+    assert _find(page, "Card") == []
+    labels = _labels(page)
+    for item in skill_view.SKILLS:
+        assert item["name"] in labels
+    first = skill_view.SKILLS[0]
+    inspect_btn = next(
+        b for b in _find(page, "Button")
+        if b._props.get("aria-label") == skill_view.t("skills.inspect_skill", name=first["name"])
+    )
+    _run(_click(inspect_btn))
+    assert picked == [first["id"]]

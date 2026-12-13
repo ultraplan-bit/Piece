@@ -21,22 +21,27 @@ def test_right_panel_layout(gui_service):
         try:
             page.goto(service["url"])
             expect(collection_row(page, service["root"])).to_be_visible(timeout=30000)
-            for view in (FILES, "Wiki", "知识图谱"):
+            for view in (FILES, "Wiki", "知识图谱", "MCP 配置", "Skill 导出", "Zotero 文献库"):
                 expect(page.locator(".workspace-nav-item").get_by_text(view, exact=True)).to_be_visible()
+            expect(page.locator(".workspace-integrations .sidebar-mcp-dot")).to_be_visible()
             for width in (1920, 1440, 850):
                 page.set_viewport_size({"width": width, "height": 900})
                 for view in (FILES, "Wiki", "知识图谱", "设置", "MCP 配置", "Skill 导出", "召回测试", "云同步", "日志"):
                     header = page.locator(".app-header")
-                    if view in ("MCP 配置", "Skill 导出", "召回测试", "日志"):
-                        header.get_by_role("button", name="工具与集成", exact=True).click()
+                    if view in ("召回测试", "日志"):
+                        header.locator(".app-tools").click()
                         page.get_by_role("menuitem", name=view, exact=True).click()
                         expect(page.locator(".q-menu")).not_to_be_visible()
                     elif view in (FILES, "Wiki", "知识图谱"):
                         page.locator(".workspace-primary").get_by_role("button", name=view, exact=True).click()
+                    elif view in ("MCP 配置", "Skill 导出"):
+                        page.locator(".workspace-integrations").get_by_role("button", name=view, exact=True).click()
                     else:
                         header.get_by_role("button", name=view, exact=True).click()
                     if view in (FILES, "Wiki", "知识图谱"):
                         expect(page.locator(".workspace-primary [aria-current=page]")).to_contain_text(view)
+                    elif view in ("MCP 配置", "Skill 导出"):
+                        expect(page.locator(".workspace-integrations [aria-current=page]")).to_contain_text(view)
                     expect(header.locator(".app-view-title")).to_contain_text(view)
                     if view == "设置":
                         page.get_by_text("基础设置", exact=True).first.click()

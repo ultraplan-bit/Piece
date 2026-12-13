@@ -322,7 +322,7 @@ def register_pages(port: int = 8689):
                        open_mcp_config=lambda: switch_view("mcp_config"),
                        open_zotero=lambda: switch_view("zotero"), open_zotero_item=open_zotero_item,
                        open_cloud_sync=lambda: switch_view("cloud_sync"),
-                       refresh_settings=lambda: right_column.refresh(),
+                       refresh_settings=lambda: (right_column.refresh(), sidebar_nav.refresh()),
                        set_library_view=set_library_view)
         render_workspace_upload(ui_refs, file_handlers)
         header = render_app_header(current_view, switch_view, ui_refs, state=state, file_handlers=file_handlers)
@@ -386,9 +386,11 @@ def register_pages(port: int = 8689):
                                 render_cloud_sync_right(sync_state=sync_state, ui_refs=ui_refs, sync_handlers=sync_handlers)
                             elif view == "mcp_config":
                                 render_mcp_config_right(selected_client=selected_client,
-                                                        on_open_settings=lambda: open_settings("mcp"))
+                                                        on_open_settings=lambda: open_settings("mcp"),
+                                                        on_select_client=select_client)
                             elif view == "skills":
-                                render_skill_right(selected_skill=selected_skill, export_state=skill_export_state, port=port)
+                                render_skill_right(selected_skill=selected_skill, export_state=skill_export_state,
+                                                   port=port, on_select_skill=select_skill)
                             elif view == "logs":
                                 render_logs_right(ui_refs=ui_refs)
                             else:

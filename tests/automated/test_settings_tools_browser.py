@@ -42,6 +42,12 @@ def _setting(page, label):
 
 
 def _tool(page, view):
+    if view in ("mcp_config", "skills", "zotero"):
+        page.locator(".workspace-integrations").get_by_role("button", name=t(f"sidebar.{view}"), exact=True).click()
+        playwright.expect(page.locator(".workspace-integrations [aria-current=page]")).to_have_attribute(
+            "aria-label", t(f"sidebar.{view}")
+        )
+        return
     page.locator(".app-tools").click()
     page.get_by_role("menuitem", name=t(f"sidebar.{view}"), exact=True).click()
     playwright.expect(page.locator(".q-menu")).not_to_be_visible()

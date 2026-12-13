@@ -93,7 +93,7 @@ def test_workspace_translations_match():
     root = Path(__file__).resolve().parents[2] / "app" / "i18n" / "locales"
     zh = json.loads((root / "zh.json").read_text(encoding="utf-8"))
     en = json.loads((root / "en.json").read_text(encoding="utf-8"))
-    for section in ("workspace", "sidebar", "knowledge", "library", "files", "collections", "task_activity", "settings_ocr", "settings_performance"):
+    for section in ("workspace", "sidebar", "knowledge", "library", "files", "collections", "task_activity", "settings_ocr", "settings_performance", "mcp_config", "skills"):
         assert zh[section].keys() == en[section].keys()
         assert all(zh[section].values()) and all(en[section].values())
 
@@ -225,3 +225,60 @@ def test_async_notification_survives_deleted_event_origin(knowledge_base, monkey
         assert notifications == [(catalog.client, message, "warning" if failure else "positive")]
     finally:
         catalog.delete()
+
+
+def test_sidebar_mcp_status_summary_and_navigation_sections(knowledge_base, monkeypatch):
+    from nicegui import ui
+    from app.ui.views import sidebar
+
+    monkeypatch.setattr(sidebar, "mcp_service_status", lambda service: None)
+    assert sidebar.summarize_mcp_status() == {
+        "state": "unavailable",
+        "label": t("sidebar.mcp_status_unavailable"),
+        "badge": "",
+    }
+
+    ready_map = {
+        "retrieval": {"status": "ready"},
+        "index": {"status": "ready"},
+        "graph": {"status": "ready"},
+        "wiki": {"status": "ready"},
+        "zotero": {"status": "disabled"},
+    }
+    monkeypatch.setattr(sidebar, "mcp_service_status", lambda service: ready_map[service])
+    assert sidebar.summarize_mcp_status() == {
+        "state": "ready",
+        "label": t("sidebar.mcp_status_ready", ready=4, total=4),
+        "badge": "4/4",
+    }
+
+    failed_map = {**ready_map, "index": {"status": "failed"}}
+    monkeypatch.setattr(sidebar, "mcp_service_status", lambda service: failed_map[service])
+    assert sidebar.summarize_mcp_status() == {
+        "state": "failed",
+        "label": t("sidebar.mcp_status_failed", count=1),
+        "badge": "1",
+    }
+
+    current_view = {"value": "mcp_config"}
+    switched = []
+    with ui.column() as container:
+        nav = sidebar.render_sidebar(current_view, {}, {}, None, switch_view=switched.append)
+    try:
+        nav_buttons = [el for el in container.descendants() if isinstance(el, ui.button) and "workspace-nav-item" in el.classes]
+        assert [b._props["aria-label"] for b in nav_buttons] == [
+            t("sidebar.files"), t("sidebar.wiki"), t("sidebar.graph"),
+            t("sidebar.mcp_config"), t("sidebar.skills"), t("sidebar.zotero"),
+        ]
+        active = [b for b in nav_buttons if b._props.get("aria-current") == "page"]
+        assert len(active) == 1 and active[0]._props["aria-label"] == t("sidebar.mcp_config")
+        mcp_btn = active[0]
+        assert mcp_btn._props["data-mcp-state"] == "failed"
+        badge_text = next(el for el in mcp_btn.descendants() if isinstance(el, ui.label) and "sidebar-mcp-badge-text" in el.classes)
+        assert badge_text.text == "1"
+        monkeypatch.setattr(sidebar, "mcp_service_status", lambda service: ready_map[service])
+        nav.refresh()
+        assert mcp_btn._props["data-mcp-state"] == "ready"
+        assert badge_text.text == "4/4"
+    finally:
+        container.delete()

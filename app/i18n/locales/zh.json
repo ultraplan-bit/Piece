@@ -387,7 +387,13 @@
     "wiki": "Wiki",
     "graph": "知识图谱",
     "tools_integrations": "接入",
-    "tools_diagnostics": "诊断"
+    "tools_diagnostics": "诊断",
+    "mcp_status_ready": "MCP · {ready}/{total} 就绪",
+    "mcp_status_failed": "MCP · {count} 项异常",
+    "mcp_status_pending": "MCP · 正在切换",
+    "mcp_status_disabled": "MCP · 未启用",
+    "mcp_status_unavailable": "MCP · 未加载",
+    "mcp_status_hint": "{status}（本机服务监听状态，点击查看 MCP 配置）"
   },
   "stats": {
     "loading": "加载中...",
@@ -1027,12 +1033,18 @@
     "step_copy": "复制配置",
     "step_connect": "在客户端连接",
     "after_copy": "配置已复制。请按上方说明粘贴到客户端，并在客户端检查连接结果。",
-    "connection_note": "这里显示 Piece 服务状态；客户端的连接结果请在客户端中查看。"
+    "connection_note": "这里显示 Piece 服务状态；客户端的连接结果请在客户端中查看。",
+    "overview_intro": "从左侧选择 AI 客户端生成对应配置，或先查看下方本机 MCP 服务端点。",
+    "quick_clients_heading": "常用客户端",
+    "configure_client": "配置 {name}",
+    "overview_services_heading": "本机 MCP 服务端点",
+    "copy_url": "复制端点地址",
+    "url_copied": "端点地址已复制到剪贴板"
   },
   "skills": {
     "title": "Skill 导出",
     "empty": "未找到内置 Skill",
-    "select_skill": "从左侧选择一个 Skill 查看内容",
+    "select_skill": "从左侧或下方选择一个 Skill 查看内容，或直接全部导出",
     "export_title": "导出到目录",
     "cli_prefix": "CLI 调用前缀",
     "cli_prefix_hint": "导出的 Skill 命令会注入此前缀；重装、移动目录、更换端口或数据目录后请重新导出",
@@ -1065,7 +1077,10 @@
     "export_note": "下一步：在目标客户端中启用或重新加载该 Skill。",
     "choose_directory": "选择文件夹",
     "open_directory": "打开导出文件夹",
-    "directory_failed": "无法打开文件夹，请检查目录是否仍然存在"
+    "directory_failed": "无法打开文件夹，请检查目录是否仍然存在",
+    "overview_heading": "内置 Skill（{count}）",
+    "inspect": "查看",
+    "inspect_skill": "查看 {name}"
   },
   "logs": {
     "title": "日志",

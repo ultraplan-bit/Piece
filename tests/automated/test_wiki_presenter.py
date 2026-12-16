@@ -58,6 +58,20 @@ def test_cross_library_and_missing_sources_never_open_local_integer_ids():
     assert local_source({**evidence, "source_file_id": True}, library) is None
 
 
+def test_local_source_uses_resolved_chunk_and_never_opens_a_stale_id():
+    library = str(uuid4())
+    evidence = {"source_kind": "piece", "source_library_id": library, "source_file_id": 1,
+                "source_chunk_id": 2, "location_status": "reanchored", "anchor_resolution": "quote",
+                "resolved_source_chunk_id": 3}
+    assert local_source(evidence, library) == (1, 3)
+    stale = {**evidence, "location_status": "changed", "anchor_resolution": "missing",
+             "resolved_source_chunk_id": None}
+    assert local_source(stale, library) is None
+    current_original = {**evidence, "location_status": "changed", "anchor_resolution": "direct",
+                        "resolved_source_chunk_id": 2}
+    assert local_source(current_original, library) == (1, 2)
+
+
 def test_pending_request_retains_original_payload_and_key():
     draft = {"reason": "人工修订", "pages": [{"id": str(uuid4()), "expected_revision": 1,
                                               "expected_content_hash": "a" * 64, "body": "草稿"}]}

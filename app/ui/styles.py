@@ -125,7 +125,7 @@ THEME_CSS = '''
     .workspace-sidebar .library-heading .q-btn { flex-shrink: 0; }
     .workspace-nav-active { background: var(--bg-hover); color: var(--text-primary); font-weight: 600; }
     .workspace-sidebar .library-heading { height: 36px; border-bottom: 0; }
-    .workspace-sidebar .sidebar-footer { flex-shrink: 0; border-top: 1px solid var(--border-color); padding: 6px 8px; gap: 2px; }
+    .workspace-sidebar .sidebar-footer { flex-shrink: 0; border-top: 1px solid var(--border-color); padding: 6px 8px 0; gap: 2px; }
     .sidebar-mcp-badge { margin-left: auto; flex-shrink: 0; }
     .sidebar-mcp-badge-text { font-size: 11px; font-variant-numeric: tabular-nums; line-height: 1; }
     .sidebar-mcp-dot { width: 6px; height: 6px; border-radius: 50%; flex-shrink: 0; background: var(--text-muted); }
@@ -141,7 +141,7 @@ THEME_CSS = '''
     .navigation-collapsed .navigation-label, .navigation-collapsed .navigation-context { display: none; }
     .navigation-collapsed .sidebar-mcp-badge { position: absolute; top: 5px; right: 6px; margin-left: 0; }
     .navigation-collapsed .sidebar-mcp-badge-text { display: none; }
-    .navigation-collapsed .sidebar-footer { padding: 6px 4px; align-items: center; }
+    .navigation-collapsed .sidebar-footer { padding: 6px 4px 0; align-items: center; }
     .navigation-collapsed .library-footer { justify-content: center; padding: 4px; }
     .app-tools .q-icon { font-size: 16px; }
     .mcp-client-btn .q-btn__content { width: 100%; min-width: 0; flex-wrap: nowrap; justify-content: flex-start; }

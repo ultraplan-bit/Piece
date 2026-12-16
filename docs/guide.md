@@ -200,6 +200,20 @@ piece wiki page add --kind concept --title "增量维护" \
 
 知识页的证据要求逐字引用原文。Agent 可用 `piece chunk extract` 按行号或匹配切出精确子串；检索 MCP 的 `extract-quote` 也提供这项能力。CLI 加 `--out` 可直接生成证据文件。匹配不唯一时先用 `--lines` 收窄，不猜第一条。
 
+### 按来源编译与增量维护
+
+连接的 AI 负责阅读资料并起草正文，Piece 负责来源定位、预检、差异回执和受控提交。Piece 不会在导入文件时自行调用模型。
+
+1. 从 `piece search` 或 `piece file list` 找到目标文件，读相关卡片和原页。对每份来源运行 `piece wiki references LIBRARY_UUID FILE_ID`，找出已经引用它的页面；再用 `piece wiki search` 检查同主题页面，避免重复创建。
+2. 先读已有页面、证据与来源状态，再决定新增页面还是修订。对每条重要主张分别提取逐字原文，确认支持、反对或背景立场。
+3. 将主张原文写入页面正文，并在对应证据中设置 `claim_text`。CLI 意图命令可用重复的 `--claim-text`，给一次应用于当前命令的全部证据，给多次按证据顺序对应。批量 `wiki apply` 可在每条 evidence 中直接写 `claim_text`。系统会检查主张文本是否逐字存在于最终正文。
+4. 对多页编译先生成一个请求键，再运行 `piece wiki apply --input DRAFT.json --dry-run --request-id REQUEST_KEY`。逐页查看回执中的 `preview.changed_fields`、`preview.metadata_changes`、`preview.body_diff` 与 `preview.evidence_changes`，并处理所有错误；预检不写入 Markdown。请求键会让预览和正式提交中的新页面 UUID 保持一致，页面互链可引用预览返回的 UUID。
+5. 核对差异与证据后，使用相同请求键和原请求内容正式提交并读回，例如 `piece wiki apply --input DRAFT.json --request-id REQUEST_KEY --read-back`。逐页提交允许部分成功，需检查每页状态后再处理失败项。
+
+外部编辑若删改了已关联的主张，`wiki lint` 会报告 `EVIDENCE_CLAIM_MISSING`。Lint 还会报告相同标题 / 别名的页面、跨页重复主张、没有标为支持的证据，或同一主张同时带支持和反对立场。它不会判断引文是否在语义上支持主张，也不会自动修复；Agent 应读取原文与相关页面，再报告矛盾、过期信息和知识缺口。
+
+资料重索引后，若原文引句在同一文件中唯一匹配，证据会显示为 `reanchored` 并提供当前卡片定位，仍需核对上下文；多个位置匹配时显示 `ambiguous`，不会自动选取。`source_chunk_id` 保留记录时的卡片，`resolved_source_chunk_id` 表示本次读到的当前卡片。
+
 ### 用 MCP 写入
 
 优先使用扁平参数的意图工具：
@@ -207,7 +221,7 @@ piece wiki page add --kind concept --title "增量维护" \
 - `piece-wiki`：`wiki-page-add` / `wiki-page-update`。
 - `piece-graph`：`knowledge-object-add` / `knowledge-object-update` / `knowledge-relation-add` / `knowledge-relation-update`。
 
-证据用 `CHUNK_ID:行号` 或 `CHUNK_ID:grep=子串` 内联，`request_key` 自动生成并回传。它们与 CLI 的 `wiki page add`、`graph object add` 共用同一套组装逻辑。
+证据用 `CHUNK_ID:行号` 或 `CHUNK_ID:grep=子串` 内联，`request_key` 自动生成并回传。`wiki-page-add/update` 的 `claim_texts` 可给一项应用于全部证据，或逐项对应；批次工具在 evidence 记录上使用 `claim_text`。它们与 CLI 的意图命令共用同一套组装逻辑。
 
 一次提交多条记录或需要字段级控制时，再用 `wiki-apply` / `knowledge-apply` 批次工具。
 

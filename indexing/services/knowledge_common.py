@@ -30,6 +30,22 @@ def content_hash(text):
     return hashlib.sha256(normalize_newlines(text).encode("utf-8")).hexdigest()
 
 
+def _quote_occurrences(text, quote):
+    """Count exact, overlapping occurrences, stopping once ambiguity is known."""
+    if not quote:
+        return 0
+    count = 0
+    start = 0
+    while True:
+        found = text.find(quote, start)
+        if found < 0:
+            return count
+        count += 1
+        if count > 1:
+            return count
+        start = found + 1
+
+
 def _validate(schema, data):
     if isinstance(data, schema):
         return data
@@ -119,13 +135,76 @@ def source_values(cursor, item):
 
 def evidence_states(cursor, rows):
     current_library = _library_id(cursor)
-    chunk_ids = list({row["source_chunk_id"] for row in rows
-                      if row["source_kind"] == "piece" and row["source_library_id"] == current_library})
-    chunks = {}
-    if chunk_ids:
-        chunks = {row["id"]: row for row in cursor.execute(
-            f"SELECT c.id,c.file_id,c.chunk_text,c.doc_title,c.heading_path FROM chunks c JOIN files f ON f.id=c.file_id WHERE c.id IN ({','.join('?' for _ in chunk_ids)})",
-            chunk_ids)}
+    local = [row for row in rows if row["source_kind"] == "piece" and row["source_library_id"] == current_library]
+    file_ids = sorted({row["source_file_id"] for row in local})
+    chunk_ids = sorted({row["source_chunk_id"] for row in local})
+    files, chunks, by_file = {}, {}, {}
+    for start in range(0, len(file_ids), 400):
+        batch = file_ids[start:start + 400]
+        marks = ",".join("?" for _ in batch)
+        files.update({row["id"]: row for row in cursor.execute(f"SELECT id,filename FROM files WHERE id IN ({marks})", batch)})
+    for start in range(0, len(chunk_ids), 400):
+        batch = chunk_ids[start:start + 400]
+        marks = ",".join("?" for _ in batch)
+        chunks.update({row["id"]: row for row in cursor.execute(
+            f"SELECT id,file_id,chunk_text,doc_title,heading_path FROM chunks WHERE id IN ({marks})", batch)})
+
+    fallback_file_ids = set()
+    for row in local:
+        original = chunks.get(row["source_chunk_id"])
+        if original is None or original["file_id"] != row["source_file_id"]:
+            fallback_file_ids.add(row["source_file_id"])
+        elif normalize_newlines(row["quote"]) not in normalize_newlines(original["chunk_text"]):
+            fallback_file_ids.add(row["source_file_id"])
+    fallback_file_ids = sorted(fallback_file_ids)
+    for start in range(0, len(fallback_file_ids), 400):
+        batch = fallback_file_ids[start:start + 400]
+        marks = ",".join("?" for _ in batch)
+        for chunk in cursor.execute(
+                f"SELECT c.id,c.file_id,c.chunk_text,c.doc_title,c.heading_path FROM chunks c WHERE c.file_id IN ({marks})", batch):
+            chunks[chunk["id"]] = chunk
+            by_file.setdefault(chunk["file_id"], []).append(chunk)
+
+    def page_number(chunk):
+        return page_number_from_heading(chunk["heading_path"])
+
+    def resolve(row):
+        file_id = row["source_file_id"]
+        if file_id not in files:
+            return "missing", "missing", None
+        original = chunks.get(row["source_chunk_id"])
+        if original is not None and original["file_id"] == file_id:
+            original_hash = content_hash(original["chunk_text"])
+            if original_hash == row["content_hash"] and normalize_newlines(row["quote"]) in normalize_newlines(original["chunk_text"]):
+                return "current", "direct", original
+            if row["quote"] and normalize_newlines(row["quote"]) in normalize_newlines(original["chunk_text"]):
+                return "reanchored", "direct", original
+        quote = normalize_newlines(row["quote"])
+        candidates = []
+        for chunk in by_file.get(file_id, ()):
+            occurrences = _quote_occurrences(normalize_newlines(chunk["chunk_text"]), quote)
+            if occurrences:
+                candidates.append((chunk, occurrences))
+        if candidates:
+            same_heading = [(chunk, count) for chunk, count in candidates
+                            if row.get("heading_path") and chunk["heading_path"] == row["heading_path"]]
+            if same_heading:
+                candidates = same_heading
+            else:
+                same_page = [(chunk, count) for chunk, count in candidates
+                             if row.get("page_number") and page_number(chunk) == row["page_number"]]
+                if same_page:
+                    candidates = same_page
+            if len(candidates) == 1 and candidates[0][1] == 1:
+                return "reanchored", "quote", candidates[0][0]
+            return "ambiguous", "ambiguous", None
+        if original is not None and original["file_id"] == file_id:
+            # The old chunk still exists and can be inspected, even though an edit
+            # removed the exact quote. Keep it as the comparison target when no
+            # current chunk can be uniquely anchored by the quote.
+            return "changed", "direct", original
+        return "changed", "missing", None
+
     result = []
     for row in rows:
         item = dict(row)
@@ -135,12 +214,10 @@ def evidence_states(cursor, rows):
         elif item["source_library_id"] != current_library:
             state = "unresolved"
         else:
-            chunk = chunks.get(item["source_chunk_id"])
-            if chunk is None or chunk["file_id"] != item["source_file_id"]:
-                state = "missing"
-            else:
-                state = "current" if (content_hash(chunk["chunk_text"]) == item["content_hash"]
-                                      and normalize_newlines(item["quote"]) in normalize_newlines(chunk["chunk_text"])) else "changed"
+            state, resolution, chunk = resolve(item)
+            item["anchor_resolution"] = resolution
+            item["resolved_source_chunk_id"] = chunk["id"] if chunk is not None else None
+            if chunk is not None:
                 item.update(current_source_title=chunk["doc_title"], current_heading_path=chunk["heading_path"],
                             current_page_number=page_number_from_heading(chunk["heading_path"]))
         item["location_status"] = state

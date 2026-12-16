@@ -49,7 +49,7 @@ def resolve_evidence(specs, extract=None):
 
 
 def build_intent(kind, action, values, evidence, stances=None, *, reason=None, record_id=None,
-                 expected_revision=None, expected_content_hash=None, actor="intent"):
+                 expected_revision=None, expected_content_hash=None, actor="intent", claim_texts=None):
     """把单条新增/更新与已解析的证据组装成 apply 批次（不含 request_key）。
 
     ``values`` 只放调用方显式给出的字段；``evidence`` 是 ``resolve_evidence`` 或证据文件的输出。
@@ -76,6 +76,20 @@ def build_intent(kind, action, values, evidence, stances=None, *, reason=None, r
     if evidence and len(stances) not in {1, len(evidence)}:
         raise BusinessError("INVALID_ARGUMENT",
                             f"stance 要么给一次作用于全部证据，要么与证据数量一致（{len(evidence)} 条）")
-    attached = [{**item, kind: owner, "stance": stances[0] if len(stances) == 1 else stances[index]}
-                for index, item in enumerate(evidence)]
+    claims = [claim_texts] if isinstance(claim_texts, str) else list(claim_texts or [])
+    if claims and kind != "page":
+        raise BusinessError("INVALID_ARGUMENT", "claim_text 只适用于 Wiki 页面证据")
+    if claims and not evidence:
+        raise BusinessError("INVALID_ARGUMENT", "claim_text 必须对应至少一条证据")
+    if claims and len(claims) not in {1, len(evidence)}:
+        raise BusinessError("INVALID_ARGUMENT", f"claim_text 要么给一次作用于全部证据，要么与证据数量一致（{len(evidence)} 条）")
+    attached = []
+    for index, item in enumerate(evidence):
+        value = {**item, kind: owner, "stance": stances[0] if len(stances) == 1 else stances[index]}
+        if claims:
+            claim = claims[0] if len(claims) == 1 else claims[index]
+            if value.get("claim_text") not in (None, claim):
+                raise BusinessError("INVALID_ARGUMENT", "证据文件与 --claim-text 提供了不同的主张文本")
+            value["claim_text"] = claim
+        attached.append(value)
     return {"reason": reason or f"{actor} {kind} {action}", SECTIONS[kind]: [values], "evidence": attached}

@@ -1000,7 +1000,7 @@ def lint(**kwargs):
             if len(evidence) > 200:
                 truncated = True
             for item in _evidence_states(cursor, evidence[:200]):
-                if item["location_status"] in ("changed", "missing"):
+                if item["location_status"] in ("changed", "missing", "reanchored", "ambiguous"):
                     issues.append({"code": "SOURCE_" + item["location_status"].upper(), "evidence_id": item["id"],
                                    "object_id": item["object_id"], "relation_id": item["relation_id"]})
             names = list(dict.fromkeys([obj["title_norm"], *json.loads(obj["aliases_norm_json"])]))

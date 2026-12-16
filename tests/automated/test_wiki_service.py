@@ -96,14 +96,18 @@ def test_graph_delete_does_not_touch_wiki_sources_or_history(knowledge_base):
 
 
 def test_dry_run_does_not_create_directory_or_consume_key(knowledge_base):
-    payload = batch(pages=[{"ref": "p", "kind": "topic", "title": "页面"}])
+    payload = batch(pages=[{"ref": "p", "kind": "topic", "title": "页面", "body": "新增正文"}])
     result = wiki.apply({**payload, "dry_run": True})
     assert result["dry_run"] and not result["committed"] and not result["partial"]
+    assert result["pages"][0]["preview"]["changed_fields"] == ["kind", "title", "summary", "aliases", "status", "body"]
+    assert result["pages"][0]["preview"]["body_diff"].startswith("--- before")
     assert not wiki.wiki_path().exists()
     assert scalar("SELECT COUNT(*) FROM wiki_operations") == 0
     with pytest.raises(BusinessError):
         wiki.request_result(payload["request_key"])
-    assert wiki.apply(payload)["committed"]
+    committed = wiki.apply(payload)
+    assert committed["committed"]
+    assert committed["pages"][0]["id"] == result["pages"][0]["id"]
 
 
 def test_update_checks_revision_and_raw_file_hash(knowledge_base):
@@ -355,6 +359,94 @@ def test_sources_hash_quote_ownership_and_lifecycle(knowledge_base):
         cursor.execute("DELETE FROM files WHERE id=?", (file_id,))
     assert wiki.get_record(kind="evidence", id=evidence_id)["record"]["location_status"] == "missing"
     assert wiki.apply(payload)["committed"]  # 已提交请求重试不重新检查已变化来源。
+
+
+def test_source_evidence_reanchors_after_chunk_replacement_and_reports_ambiguity(knowledge_base):
+    file_id, chunk_id = seed(knowledge_base, "前文。稳定引句。后文。")
+    claim = "稳定主张。"
+    result = wiki.apply(batch(pages=[{"ref": "p", "kind": "topic", "title": "重定位", "body": claim}], evidence=[
+        {"page": {"ref": "p"}, "source_kind": "piece", "source_library_id": wiki.library_id(),
+         "source_file_id": file_id, "source_chunk_id": chunk_id, "quote": "稳定引句。", "claim_text": claim}]))
+    evidence_id = result["evidence"][0]["id"]
+    page_id = result["refs"]["p"]["id"]
+    with get_db_cursor(write=True) as cursor:
+        cursor.execute("DELETE FROM vec_chunks WHERE chunk_id=?", (chunk_id,))
+        cursor.execute("DELETE FROM chunks WHERE id=?", (chunk_id,))
+        cursor.execute("INSERT INTO chunks(file_id,doc_title,chunk_text,chunk_index,heading_path) VALUES (?,?,?,?,?)",
+                       (file_id, "资料", "新切片：稳定引句。", 0, "文档 / 第3页 / 正文"))
+        replacement_id = cursor.lastrowid
+    evidence = wiki.get_record(kind="evidence", id=evidence_id)["record"]
+    assert evidence["location_status"] == "reanchored"
+    assert evidence["anchor_resolution"] == "quote"
+    assert evidence["resolved_source_chunk_id"] == replacement_id
+    refreshed = wiki.apply(batch(pages=[update(page_id)], evidence=[
+        {"page": {"id": page_id}, "source_kind": "piece", "source_library_id": wiki.library_id(),
+         "source_file_id": file_id, "source_chunk_id": replacement_id, "quote": "稳定引句。", "claim_text": claim}]))
+    assert refreshed["evidence"][0]["action"] == "reused"
+    assert wiki.get_record(kind="page", id=page_id)["evidence"]["total"] == 1
+    with get_db_cursor(write=True) as cursor:
+        cursor.execute("INSERT INTO chunks(file_id,doc_title,chunk_text,chunk_index,heading_path) VALUES (?,?,?,?,?)",
+                       (file_id, "资料", "另一处稳定引句。", 1, "文档 / 第3页 / 正文"))
+    evidence = wiki.get_record(kind="evidence", id=evidence_id)["record"]
+    assert evidence["location_status"] == "ambiguous"
+    assert evidence["resolved_source_chunk_id"] is None
+    assert any(issue["code"] == "SOURCE_AMBIGUOUS" and issue["evidence_id"] == evidence_id
+               for issue in wiki.lint()["issues"])
+
+
+def test_wiki_evidence_links_exact_page_claim_and_lints_external_drift(knowledge_base):
+    file_id, chunk_id = seed(knowledge_base)
+    claim = "增量编译只修改受影响页面。"
+    result = wiki.apply(batch(pages=[{"ref": "p", "kind": "topic", "title": "主张级证据", "body": claim}], evidence=[
+        {"page": {"ref": "p"}, "source_kind": "piece", "source_library_id": wiki.library_id(),
+         "source_file_id": file_id, "source_chunk_id": chunk_id, "quote": "逐字引文。", "claim_text": claim}]))
+    evidence_id = result["evidence"][0]["id"]
+    assert wiki.get_record(kind="evidence", id=evidence_id)["record"]["claim_text"] == claim
+    assert result["pages"][0]["preview"]["evidence_changes"][0]["action"] == "created"
+
+    rejected = wiki.apply(batch(pages=[{"ref": "bad", "kind": "topic", "title": "无锚点", "body": "其他句子。"}], evidence=[
+        {"page": {"ref": "bad"}, "source_kind": "piece", "source_library_id": wiki.library_id(),
+         "source_file_id": file_id, "source_chunk_id": chunk_id, "quote": "逐字引文。", "claim_text": claim}]))
+    assert rejected["errors"][0]["code"] == "CLAIM_NOT_IN_PAGE" and not rejected["committed"]
+
+    page_id = result["refs"]["p"]["id"]
+    page_path = path(page_id)
+    content = page_path.read_text(encoding="utf-8")
+    header, body = content.split("\n---\n", 1)
+    page_path.write_text(header + "\n---\n" + body.replace(claim, "经外部编辑变更。"), encoding="utf-8")
+    current_page = wiki.get_record(kind="page", id=page_id)
+    assert current_page["record"]["body"] != claim
+    assert current_page["evidence"]["items"][0]["claim_text"] == claim
+    report = wiki.lint()
+    assert any(issue["code"] == "EVIDENCE_CLAIM_MISSING" and issue["evidence_id"] == evidence_id
+               for issue in report["issues"]), report
+
+
+def test_wiki_lint_reports_claim_conflicts_and_duplicate_candidates(knowledge_base):
+    claim = "保留原始来源有助于复核。"
+    created = wiki.apply(batch(
+        pages=[{"ref": "first", "kind": "topic", "title": "来源核查", "body": claim},
+               {"ref": "second", "kind": "topic", "title": "来源核查", "body": claim}],
+        evidence=[
+            {"page": {"ref": "first"}, "source_kind": "user", "stance": "supports",
+             "quote": "保留来源能回到原文。", "claim_text": claim},
+            {"page": {"ref": "first"}, "source_kind": "user", "stance": "contradicts",
+             "quote": "部分来源无法再次取得。", "claim_text": claim},
+            {"page": {"ref": "second"}, "source_kind": "user", "stance": "context",
+             "quote": "背景信息尚未确认。", "claim_text": claim},
+        ]))
+    first_id, second_id = (created["refs"][ref]["id"] for ref in ("first", "second"))
+    report = wiki.lint()
+    issues = report["issues"]
+    assert any(issue["code"] == "DUPLICATE_PAGE_NAME" and issue["page_id"] == first_id
+               and any(candidate["id"] == second_id for candidate in issue["candidates"]) for issue in issues)
+    assert any(issue["code"] == "DUPLICATE_CLAIM" and issue["page_id"] == second_id
+               and any(candidate["id"] == first_id for candidate in issue["candidates"]) for issue in issues)
+    assert any(issue["code"] == "CLAIM_HAS_CONTRADICTING_EVIDENCE" and issue["page_id"] == first_id
+               and len(issue["evidence_ids"]) == 2 for issue in issues)
+    assert any(issue["code"] == "CLAIM_NO_SUPPORTING_EVIDENCE" and issue["page_id"] == second_id
+               for issue in issues)
+    assert report["semantic_review"] is False
 
 
 @pytest.mark.parametrize("change,code", [({"quote": "不存在"}, "QUOTE_MISMATCH"),

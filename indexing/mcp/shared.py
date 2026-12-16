@@ -113,12 +113,13 @@ def write_error(exc: BusinessError) -> dict:
 
 
 def intent_submit(service, kind, action, values, evidence, stances, *, reason, dry_run, request_key=None,
-                  record_id=None, expected_revision=None, expected_content_hash=None, actor: str):
+                  record_id=None, expected_revision=None, expected_content_hash=None, actor: str, claim_texts=None):
     """同步线程内完成：解析证据 → 组装批次 → 复用或自动补 request_key → 提交。"""
     resolved = intent.resolve_evidence(intent_coerce(evidence) or [])
     payload = intent.build_intent(kind, action, values, resolved, intent_coerce(stances),
                                   reason=reason, record_id=record_id, expected_revision=expected_revision,
-                                  expected_content_hash=expected_content_hash, actor="MCP")
+                                  expected_content_hash=expected_content_hash, actor="MCP",
+                                  claim_texts=intent_coerce(claim_texts))
     if dry_run:
         payload["dry_run"] = True
     else:

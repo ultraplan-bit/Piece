@@ -351,7 +351,7 @@ def test_json_import_preserves_evidence_snapshots_and_valid_preview_is_read_only
     result = knowledge.import_graph({"format": "json", "document": document, "dry_run": False, "confirmed": True})
     record = knowledge.get_record(graph_id=result["graph_id"], kind="evidence", id=evidence["id"])["record"]
     assert {key: record[key] for key in exchange.EVIDENCE_FIELDS} == evidence
-    assert record["location_status"] == ("changed" if local else "unresolved")
+    assert record["location_status"] == ("reanchored" if local else "unresolved")
 
 
 def test_import_validates_original_quote_without_trimming(knowledge_base):

@@ -579,10 +579,11 @@ def test_cross_entry_compile_query_conflict_and_source_lifecycle(api, knowledge_
     _post(api, "file/reindex", file_id=sources[0]["file_id"], source="original", confirmed=True, request_key="reindex-source")
     knowledge_base.drain()
     code, missing = http_cli("graph", "get", "evidence", evidence_id)
-    assert code == 0 and missing["data"]["record"]["location_status"] == "missing"
+    assert code == 0 and missing["data"]["record"]["location_status"] == "reanchored"
+    assert missing["data"]["record"]["resolved_source_chunk_id"] != missing["data"]["record"]["source_chunk_id"]
     assert missing["data"]["record"]["quote"] == sources[0]["quote"]
     lint = _post(api, "knowledge/lint", object_ids=[ids["rag"]])
-    assert any(issue["code"] == "SOURCE_MISSING" and issue["evidence_id"] == evidence_id for issue in lint["issues"])
+    assert any(issue["code"] == "SOURCE_REANCHORED" and issue["evidence_id"] == evidence_id for issue in lint["issues"])
     preview = _post(api, "knowledge/delete", kind="evidence", id=evidence_id)
     code, deleted = http_cli("graph", "delete", "evidence", evidence_id, "--impact-token", preview["impact_token"],
                              "--request-id", "delete-source-evidence", "--yes")
@@ -771,6 +772,22 @@ def test_cli_inline_evidence_ambiguous_match_refuses_to_write(api, knowledge_bas
     assert _post(api, "knowledge/list")["total"] == 0
 
 
+def test_cli_wiki_write_attaches_claim_text_to_exact_evidence(api, knowledge_base, http_cli, tmp_path):
+    imported = _post(api, "file/import-markdown", filename="Wiki主张来源", content="# 来源\n\n该方法保留稳定来源。")
+    knowledge_base.drain()
+    chunk = _post(api, "chunk/list", file_id=imported["file_id"])["chunks"][0]
+    claim = "该方法保留稳定来源。"
+    body_file = tmp_path / "wiki-body.md"
+    body_file.write_text("# 稳定来源\n\n" + claim, encoding="utf-8")
+    code, added = http_cli("wiki", "page", "add", "--kind", "topic", "--title", "稳定来源页",
+                           "--body-file", body_file, "--evidence", f"{chunk['id']}:grep=稳定来源",
+                           "--claim-text", claim)
+    assert code == 0 and added["success"], added
+    page_id = added["data"]["refs"]["item"]["id"]
+    stored = _post(api, "wiki/get", kind="page", id=page_id)
+    assert stored["evidence"]["items"][0]["claim_text"] == claim
+
+
 def test_mcp_intent_tools_flat_params_auto_key_and_shared_builder(api, knowledge_base, mcp_servers):
     """图谱 MCP 意图工具：扁平参数、内联证据、自动 request_key，与 CLI 共用组装逻辑。"""
     from fastmcp import Client
@@ -924,12 +941,14 @@ def test_mcp_intent_tools_flat_params_auto_key_and_shared_builder(api, knowledge
 
             # wiki：同一套组装逻辑，页面与图实体彼此独立；链接需明确使用稳定 UUID URI。
             page = (await wiki_writer.call_tool("wiki-page-add", {
-                "title": "稳定身份页", "kind": "topic", "body": "# 稳定身份\n\n见 [其他页](piece://wiki/00000000-0000-0000-0000-000000000001)。",
-                "evidence": locator})).data
+                "title": "稳定身份页", "kind": "topic",
+                "body": "# 稳定身份\n\n增量维护依赖稳定身份。\n\n见 [其他页](piece://wiki/00000000-0000-0000-0000-000000000001)。",
+                "evidence": locator, "claim_texts": "增量维护依赖稳定身份。"})).data
             assert page["success"] and page["data"]["committed"], page
             pid = page["data"]["pages"][0]["id"]
             got = (await wiki_writer.call_tool("wiki-get", {"params": {"kind": "page", "id": pid}})).data
             assert got["record"]["body"].startswith("# 稳定身份") and got["evidence"]["total"] == 1
+            assert got["evidence"]["items"][0]["claim_text"] == "增量维护依赖稳定身份。"
             # wiki-get 省略 kind：页面与证据都按 UUID 探测。
             assert (await wiki_writer.call_tool("wiki-get", {"params": {"id": pid}})).data["kind"] == "page"
             page_evidence_id = got["evidence"]["items"][0]["id"]
@@ -1152,6 +1171,10 @@ def test_mcp_intent_and_cli_build_identical_payloads(api, knowledge_base):
                                 evidence, None, reason="r")
     assert built == {"reason": "r", "objects": [{"kind": "concept", "title": "T", "ref": "item"}],
                      "evidence": [{**evidence[0], "object": {"ref": "item"}, "stance": "supports"}]}
+    claim = "页面中的稳定主张。"
+    page_built = intent.build_intent("page", "add", {"kind": "topic", "title": "Wiki"}, evidence, None,
+                                     claim_texts=claim)
+    assert page_built["evidence"][0]["claim_text"] == claim
     relation = intent.build_intent("relation", "update", {"predicate": "supports"}, [], ["context"],
                                    record_id="00000000-0000-0000-0000-0000000000b2", expected_revision=2)
     assert relation["relations"] == [{"predicate": "supports", "id": "00000000-0000-0000-0000-0000000000b2",

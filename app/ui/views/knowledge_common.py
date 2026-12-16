@@ -40,10 +40,13 @@ def safe_external_url(value):
 
 def local_source(evidence, library_id):
     """只有本库、定位状态仍可用且 ID 为整数时，才允许打开原页。"""
+    chunk_id = evidence.get("resolved_source_chunk_id")
+    if chunk_id is None and (evidence.get("location_status") == "current" or evidence.get("anchor_resolution") == "direct"):
+        chunk_id = evidence.get("source_chunk_id")
     if (evidence.get("source_kind") == "piece" and evidence.get("source_library_id") == library_id
-            and evidence.get("location_status") in ("current", "changed")
-            and type(evidence.get("source_file_id")) is int and type(evidence.get("source_chunk_id")) is int):
-        return evidence["source_file_id"], evidence["source_chunk_id"]
+            and evidence.get("location_status") in ("current", "changed", "reanchored")
+            and type(evidence.get("source_file_id")) is int and type(chunk_id) is int):
+        return evidence["source_file_id"], chunk_id
     return None
 
 
@@ -577,10 +580,16 @@ class WorkbenchBase:
             ui.label(self.text(evidence["stance"]) + " · " + self.text(evidence["source_kind"])).classes("text-sm font-semibold theme-text")
             ui.label(evidence.get("source_title") or "").classes("text-sm break-words")
             ui.label(self.text("location_" + evidence["location_status"])).classes("text-xs theme-text-muted")
+            if evidence.get("claim_text"):
+                ui.label(self.text("claim_text_label")).classes("text-xs font-semibold theme-text-muted")
+                ui.label(evidence["claim_text"]).classes("text-sm whitespace-pre-wrap break-words theme-text")
             ui.label(evidence["quote"]).classes("text-sm whitespace-pre-wrap break-words theme-text-secondary")
             if evidence["source_kind"] == "piece":
                 with ui.expansion(self.text("technical_info")).props("dense").classes("w-full text-xs theme-text-muted"):
-                    ui.label(self.text("source_ids", library=evidence["source_library_id"], file=evidence["source_file_id"], chunk=evidence["source_chunk_id"])).classes("text-xs break-all theme-text-muted")
+                    shown_chunk = evidence.get("resolved_source_chunk_id") or evidence["source_chunk_id"]
+                    ui.label(self.text("source_ids", library=evidence["source_library_id"], file=evidence["source_file_id"], chunk=shown_chunk)).classes("text-xs break-all theme-text-muted")
+                    if shown_chunk != evidence["source_chunk_id"]:
+                        ui.label(self.text("source_original_chunk", chunk=evidence["source_chunk_id"])).classes("text-xs break-all theme-text-muted")
                 if local_source(evidence, self.detail["library_id"]):
                     ui.button(self.text("compare_source"), on_click=partial(self.compare_source, deepcopy(evidence))).props("flat dense no-caps")
             elif evidence["source_kind"] == "external" and safe_external_url(evidence.get("source_url")):
@@ -596,7 +605,7 @@ class WorkbenchBase:
             return
         evidence = fresh["record"]
         from indexing.services.chunk_service import get_chunk_by_id
-        chunk = await self.call(get_chunk_by_id, evidence["source_chunk_id"])
+        chunk = await self.call(get_chunk_by_id, evidence.get("resolved_source_chunk_id") or evidence["source_chunk_id"])
         if not chunk or chunk["file_id"] != evidence["source_file_id"]:
             self.notify(self.text("source_unavailable"), type="warning")
             return

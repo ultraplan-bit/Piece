@@ -8,6 +8,7 @@ SQLite 操作意向先持久化，实际原文件原子捕获到恢复路径，�
 """
 
 import copy
+import difflib
 import hashlib
 import json
 import os
@@ -16,7 +17,7 @@ import re
 import sqlite3
 import tempfile
 from datetime import datetime, timezone
-from uuid import UUID, uuid4, uuid5
+from uuid import NAMESPACE_URL, UUID, uuid4, uuid5
 
 from .. import wiki_models as models
 from ..knowledge_models import normalize_name
@@ -25,7 +26,7 @@ from ..settings import get_settings
 from .errors import BusinessError
 from .knowledge_common import (
     _check_size, _digest, _json, _library_id, _safe_url, _validate,
-    evidence_states, library_id, source_values,
+    evidence_states, library_id, normalize_newlines, source_values,
 )
 from .task_service import serialized_mutation
 
@@ -448,7 +449,8 @@ def _store_result(key, result):
 
 
 def _new_result(payload):
-    batch_id = str(uuid4())
+    batch_id = (str(uuid5(NAMESPACE_URL, f"piece-wiki:{payload.request_key}"))
+                if payload.request_key else str(uuid4()))
     result = {"dry_run": payload.dry_run, "committed": False, "partial": False, "index_status": "current",
               "library_id": library_id(), "batch_id": batch_id, "refs": {}, "pages": [], "evidence": [],
               "counts": {"created": 0, "updated": 0, "reused": 0}, "errors": []}
@@ -464,7 +466,49 @@ def _new_result(payload):
 
 def _evidence_key(item):
     return _digest({key: item.get(key) for key in ("source_kind", "stance", "source_library_id", "source_file_id",
-                    "source_chunk_id", "source_url", "quote")})
+                    "source_chunk_id", "source_url", "quote", "claim_text")})
+
+
+def _same_reanchored_evidence(existing, incoming, resolved):
+    fields = ("source_kind", "stance", "source_library_id", "source_file_id", "source_url", "quote", "claim_text")
+    if any(existing.get(field) != incoming.get(field) for field in fields):
+        return False
+    if existing.get("source_kind") != "piece":
+        return False
+    if existing.get("source_chunk_id") == incoming.get("source_chunk_id"):
+        return True
+    return bool(resolved and resolved.get("location_status") == "reanchored"
+                and resolved.get("resolved_source_chunk_id") == incoming.get("source_chunk_id"))
+
+
+def _claim_in_body(claim_text, body):
+    return bool(claim_text and normalize_newlines(claim_text) in normalize_newlines(body))
+
+
+def _page_preview(before, after, evidence_result):
+    before = before or {}
+    changes = {}
+    for field in ("kind", "title", "summary", "aliases", "status"):
+        old, new = before.get(field), after.get(field)
+        if old != new:
+            changes[field] = {"before": old, "after": new}
+    old_body, new_body = before.get("body", ""), after.get("body", "")
+    body_diff = ""
+    diff_truncated = False
+    if old_body != new_body:
+        diff = "".join(difflib.unified_diff(old_body.splitlines(keepends=True), new_body.splitlines(keepends=True),
+                                            fromfile="before", tofile="after", n=3))
+        limit = 12000
+        if len(diff) > limit:
+            body_diff, diff_truncated = diff[:limit], True
+            body_diff += "\n… diff truncated …\n"
+        else:
+            body_diff = diff
+    changed_fields = list(changes)
+    if old_body != new_body:
+        changed_fields.append("body")
+    return {"changed_fields": changed_fields, "metadata_changes": changes, "body_diff": body_diff,
+            "diff_truncated": diff_truncated, "evidence_changes": evidence_result}
 
 
 def _prepare_page(payload, item, entry, result, index, actor):
@@ -479,8 +523,9 @@ def _prepare_page(payload, item, entry, result, index, actor):
     after = _snapshot(before) if before else {"format": 1, "id": page_id, "evidence": [], "created_at": now}
     after.update(item.model_dump(exclude_unset=updating, exclude={"id", "ref", "expected_revision", "expected_content_hash"}))
     after.update(revision=before["revision"] + 1 if before else 1, updated_at=now, operation_id=operation_id)
-    evidence_result = []
+    evidence_result, request_evidence = [], []
     with get_db_cursor() as cursor:
+        resolved_existing = {row["id"]: row for row in evidence_states(cursor, after["evidence"])} if after["evidence"] else {}
         for evidence_index, evidence in enumerate(payload.evidence):
             owner_id = evidence.page.id or result["refs"][evidence.page.ref]["id"]
             if owner_id != page_id:
@@ -492,17 +537,37 @@ def _prepare_page(payload, item, entry, result, index, actor):
                 raise
             key = _evidence_key(values)
             reused = next((old for old in after["evidence"] if _evidence_key(old) == key), None)
+            if reused is None and values["source_kind"] == "piece":
+                matches = [old for old in after["evidence"]
+                           if _same_reanchored_evidence(old, values, resolved_existing.get(old["id"]))]
+                if len(matches) == 1:
+                    reused = matches[0]
             evidence_id = reused["id"] if reused else str(uuid5(UUID(result["batch_id"]), f"evidence-{evidence_index}"))
             if reused is None:
                 after["evidence"].append({"id": evidence_id, **values, "created_at": now})
-            evidence_result.append({"id": evidence_id, "page_id": page_id, "action": "reused" if reused else "created"})
+            quote_preview = values["quote"][:500]
+            evidence_result.append({
+                "id": evidence_id, "page_id": page_id, "action": "reused" if reused else "created",
+                "claim_text": values.get("claim_text"), "stance": values["stance"],
+                "source": {key: values.get(key) for key in (
+                    "source_kind", "source_title", "source_url", "source_file_id", "source_chunk_id",
+                    "heading_path", "page_number", "content_hash")},
+                "quote_preview": quote_preview, "quote_truncated": len(values["quote"]) > len(quote_preview),
+            })
+            request_evidence.append({"id": evidence_id, "input_key": key,
+                                     "source_content_hash": values.get("content_hash")})
+    for evidence in payload.evidence:
+        owner_id = evidence.page.id or result["refs"][evidence.page.ref]["id"]
+        if owner_id == page_id and evidence.claim_text and not _claim_in_body(evidence.claim_text, after["body"]):
+            raise BusinessError("CLAIM_NOT_IN_PAGE", "主张文本必须逐字出现在页面正文中",
+                                data={"page_id": page_id, "claim_text": evidence.claim_text})
     _validate(models.PageDocument, after)
     path = before["path"] if before else f"{page_id}.md"
     encoded = _encode(after)
     operation = {"id": operation_id, "request_key": payload.request_key, "page_id": page_id, "path": path,
                  "before_hash": before["content_hash"] if before else None, "after_hash": _hash(encoded),
                  "before_json": _json(_snapshot(before)) if before else None, "after_json": _json(after),
-                 "result_json": _json({"evidence": evidence_result}),
+                 "result_json": _json({"evidence": evidence_result, "request_evidence": request_evidence}),
                  "state": "pending", "reason": payload.reason, "actor": actor}
     return operation, evidence_result
 
@@ -547,6 +612,7 @@ def apply(data, *, actor="internal"):
                 operation = _operation(cursor, payload.request_key, entry["id"]) if row else None
             if operation is None:
                 operation, evidence_result = _prepare_page(payload, item, entry, result, index, actor)
+                request_evidence = json.loads(operation["result_json"]).get("request_evidence", [])
                 if not payload.dry_run:
                     pages, scan_errors = _scan()
                     _settle_pending(entry["id"], pages, scan_errors)
@@ -554,8 +620,12 @@ def apply(data, *, actor="internal"):
             else:
                 if operation["state"] == "abandoned":
                     raise BusinessError("REQUEST_SUPERSEDED", "未提交的请求已被后续显式修订取代，不会覆盖新内容")
-                evidence_result = json.loads(operation["result_json"])["evidence"]
+                operation_result = json.loads(operation["result_json"])
+                evidence_result = operation_result["evidence"]
+                request_evidence = operation_result.get("request_evidence", [])
             after = json.loads(operation["after_json"])
+            before = json.loads(operation["before_json"]) if operation["before_json"] else None
+            entry["preview"] = _page_preview(before, after, evidence_result)
             entry.update(revision=after["revision"], content_hash=operation["after_hash"], path=operation["path"])
             for ref in result["refs"].values():
                 if ref["id"] == entry["id"]:
@@ -571,13 +641,16 @@ def apply(data, *, actor="internal"):
                             owner_id = evidence.page.id or result["refs"][evidence.page.ref]["id"]
                             if owner_id == entry["id"]:
                                 values = source_values(cursor, evidence)
-                                stored = next(ev for ev in after["evidence"] if _evidence_key(ev) == _evidence_key(values))
-                                if values["content_hash"] != stored["content_hash"]:
+                                request = next((ev for ev in request_evidence if ev.get("input_key") == _evidence_key(values)), None)
+                                stored = next((ev for ev in after["evidence"]
+                                               if ev["id"] == request["id"]), None) if request else None
+                                expected_hash = request.get("source_content_hash") if request else (stored or {}).get("content_hash")
+                                if expected_hash is not None and values["content_hash"] != expected_hash:
                                     raise BusinessError("SOURCE_CHANGED", "未完成请求的来源已改变，不会提交旧快照",
                                                         data={"source_library_id": evidence.source_library_id,
                                                               "source_file_id": evidence.source_file_id,
                                                               "source_chunk_id": evidence.source_chunk_id,
-                                                              "expected_content_hash": stored["content_hash"],
+                                                              "expected_content_hash": expected_hash,
                                                               "current_content_hash": values["content_hash"]})
                 _atomic_write(_path(operation["path"]), _encode(after), operation["before_hash"])
                 entry["committed"] = True
@@ -764,7 +837,28 @@ def lint(**kwargs):
     query = _validate(models.LintInput, kwargs)
     pages, errors = _scan()
     selected = sorted((page for page in pages.values() if query.page_ids is None or page["id"] in query.page_ids), key=lambda page: page["id"])
+    checked = selected[query.offset:query.offset + query.limit]
     issues = list(errors)
+    name_pages, claim_pages = {}, {}
+    for page in pages.values():
+        for name in {page["title"], *page["aliases"]}:
+            normalized = normalize_name(name)
+            if normalized:
+                name_pages.setdefault(normalized, set()).add(page["id"])
+        for evidence in page["evidence"]:
+            claim = evidence.get("claim_text")
+            if claim and _claim_in_body(claim, page["body"]):
+                claim_pages.setdefault(normalize_name(claim), set()).add(page["id"])
+    page_candidates = {page_id: [{"id": other_id, "title": pages[other_id]["title"],
+                                  "kind": pages[other_id]["kind"], "summary": pages[other_id]["summary"]}
+                                 for other_id in sorted({candidate for name in (pages[page_id]["title"], *pages[page_id]["aliases"])
+                                                         for candidate in name_pages.get(normalize_name(name), set())
+                                                         if candidate != page_id})]
+                       for page_id in (page["id"] for page in checked)}
+    for page in checked:
+        if page_candidates[page["id"]]:
+            issues.append({"code": "DUPLICATE_PAGE_NAME", "page_id": page["id"],
+                           "candidates": page_candidates[page["id"]], "severity": "info"})
     with get_db_cursor() as cursor:
         indexes = _indexed(cursor)
         for page_id, index in indexes.items():
@@ -774,7 +868,7 @@ def lint(**kwargs):
             if query.page_ids is None or operation["page_id"] in query.page_ids:
                 if not _is_applied(operation, pages, errors) and (issue := _recovery_issue(operation)):
                     issues.append(issue)
-        for page in selected[query.offset:query.offset + query.limit]:
+        for page in checked:
             if _with_status(page, indexes)["index_status"] != "current":
                 issues.append({"code": "INDEX_STALE", "page_id": page["id"]})
             if not page["evidence"]:
@@ -782,10 +876,35 @@ def lint(**kwargs):
             for target in _links(page):
                 if target not in pages:
                     issues.append({"code": "BROKEN_BODY_LINK", "page_id": page["id"], "target_id": target})
+            claim_evidence = {}
             for item in evidence_states(cursor, page["evidence"]):
-                if item["location_status"] in ("changed", "missing"):
+                if item["claim_text"] and not _claim_in_body(item["claim_text"], page["body"]):
+                    issues.append({"code": "EVIDENCE_CLAIM_MISSING", "page_id": page["id"], "evidence_id": item["id"]})
+                    continue
+                claim = item.get("claim_text")
+                if claim:
+                    group = claim_evidence.setdefault(normalize_name(claim), {"text": claim, "supports": [], "contradicts": [], "context": []})
+                    group[item["stance"]].append(item["id"])
+                if item["location_status"] in ("changed", "missing", "reanchored", "ambiguous"):
                     issues.append({"code": "SOURCE_" + item["location_status"].upper(), "page_id": page["id"], "evidence_id": item["id"]})
-    return {"issues": issues, "checked_pages": len(selected[query.offset:query.offset + query.limit]), "total_pages": len(selected),
+            for normalized, group in claim_evidence.items():
+                evidence_ids = sorted(set(group["supports"] + group["contradicts"] + group["context"]))
+                other_pages = sorted(claim_pages.get(normalized, set()) - {page["id"]})
+                if not group["supports"]:
+                    issues.append({"code": "CLAIM_NO_SUPPORTING_EVIDENCE", "page_id": page["id"],
+                                   "claim_text": group["text"], "evidence_ids": evidence_ids, "severity": "warning"})
+                if group["supports"] and group["contradicts"]:
+                    issues.append({"code": "CLAIM_HAS_CONTRADICTING_EVIDENCE", "page_id": page["id"],
+                                   "claim_text": group["text"],
+                                   "evidence_ids": sorted(set(group["supports"] + group["contradicts"])),
+                                   "severity": "warning"})
+                if other_pages:
+                    issues.append({"code": "DUPLICATE_CLAIM", "page_id": page["id"],
+                                   "claim_text": group["text"],
+                                   "candidates": [{"id": other_id, "title": pages[other_id]["title"],
+                                                   "kind": pages[other_id]["kind"], "summary": pages[other_id]["summary"]}
+                                                  for other_id in other_pages], "severity": "info"})
+    return {"issues": issues, "checked_pages": len(checked), "total_pages": len(selected),
             "limit": query.limit, "offset": query.offset, "truncated": False, "read_only": True, "semantic_review": False}
 
 

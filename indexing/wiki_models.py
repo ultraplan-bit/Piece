@@ -45,6 +45,7 @@ class PageUpdate(Input):
 
 class EvidenceCreate(SourceInput):
     page: Target
+    claim_text: Annotated[str, Field(min_length=1, max_length=4000), AfterValidator(nonblank)] | None = None
 
 
 class ApplyInput(Input):
@@ -151,6 +152,7 @@ class RecoveryPurgeInput(Input):
 
 class StoredEvidence(SourceInput):
     id: Uuid
+    claim_text: Annotated[str, Field(min_length=1, max_length=4000), AfterValidator(nonblank)] | None = None
     content_hash: Hash | None = None
     heading_path: ShortText | None = None
     page_number: PositiveInt | None = None

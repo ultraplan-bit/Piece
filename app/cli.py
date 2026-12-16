@@ -1049,6 +1049,9 @@ def _add_knowledge_commands(commands, namespace):
                              help="chunk extract --out 保存的证据 JSON，可重复")
             sub.add_argument("--evidence", action="append", default=[], metavar="CHUNK_ID:LOCATOR",
                              help="内联证据：卡片 ID 加行号 N 或 N-M，或 grep=子串 / re=正则；可重复，不必先落盘")
+            if is_wiki and kind == "page":
+                sub.add_argument("--claim-text", action="append", dest="claim_texts",
+                                 help="此证据对应的页面主张，须逐字出现在正文；给一次应用于全部证据，给多次按证据顺序对应")
             sub.add_argument("--stance", action="append", choices=("supports", "contradicts", "context"),
                              help="证据立场；省略按 supports，给一次作用于全部证据，给多次按证据顺序逐一对应")
             save = sub.add_mutually_exclusive_group()
@@ -1125,7 +1128,8 @@ def _wiki_intent(client: PieceClient, args: argparse.Namespace) -> dict[str, Any
     items = []
     for filename in args.evidence_file:
         item = _object_input(filename)
-        if set(item) != required or item.get("source_kind") != "piece" or not item.get("expected_content_hash"):
+        accepted = (required, required | {"claim_text"}) if kind == "page" else (required,)
+        if set(item) not in accepted or item.get("source_kind") != "piece" or not item.get("expected_content_hash"):
             raise ClientError(f"不是 chunk extract --out 生成的完整证据文件：{filename}", code="INVALID_ARGUMENT")
         items.append(item)
     items.extend(_resolve_inline_evidence(client, args, args.evidence))
@@ -1135,7 +1139,7 @@ def _wiki_intent(client: PieceClient, args: argparse.Namespace) -> dict[str, Any
             reason=args.reason, record_id=getattr(args, "id", None),
             expected_revision=getattr(args, "expected_revision", None),
             expected_content_hash=getattr(args, "expected_content_hash", None),
-            actor=f"CLI {args.command}")
+            actor=f"CLI {args.command}", claim_texts=getattr(args, "claim_texts", None))
         return _graph_scope(args, payload)
     except BusinessError as exc:
         raise ClientError(str(exc).replace("stance ", "--stance ", 1), code=exc.code) from None

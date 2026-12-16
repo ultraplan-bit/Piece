@@ -21,7 +21,7 @@ mcp = FastMCP(
     instructions="""用户个人 Wiki：以 Markdown 为正式存储的知识页与有证据的引用，以及恢复副本管理。不管理图谱实体与语义关系。
 
 读：wiki-list/search 找候选，wiki-get 读页面正文、分页证据、页面链接与反链，wiki-references 按来源文件反查引用，
-wiki-lint 做只读结构检查，wiki-history/request 读修订与已提交结果。这些工具都收一个 params JSON 对象，ID 是 UUID
+wiki-lint 做只读结构、来源与主张标注检查，wiki-history/request 读修订与已提交结果。这些工具都收一个 params JSON 对象，ID 是 UUID
 （不是整数 file/chunk ID）。同名页面是不同记录；页面内链只是导航，不是语义关系，正文使用 piece://wiki/<UUID> 链接，不支持 [[标题]] 自动解析，不按标题猜 UUID。
 
 参数包装速查（仅适用于本 MCP 服务，不代表 REST API）：wiki-list/search/get/references/lint/history/request/apply/delete
@@ -98,11 +98,12 @@ async def wiki_references(params: wm.ReferencesInput) -> dict:
 
 @mcp.tool(name="wiki-lint", annotations=shared.READ)
 async def wiki_lint(params: wm.LintInput) -> dict:
-    """Read-only structural checks on Wiki pages; params.page_ids optionally limits UUID scope ([] checks none).
+    """Read-only structural and literal claim-link checks; params.page_ids optionally limits UUID scope ([] checks none).
 
     Returns issues, checked_pages, total_pages, truncated, read_only=true, semantic_review=false.
-    Checks pages without evidence (severity=warning), broken page links, and changed/missing sources.
-    No network, automatic fixes or semantic truth judgement; evidence-free pages are allowed, so treat the warning as advisory.
+    Reports duplicate page names/claims, claims without declared supporting evidence, and mixed supporting/contradicting stances.
+    These are candidates only. They do not judge whether a quote semantically supports a claim. No network or automatic fixes.
+    Evidence-free pages are allowed, so treat missing-evidence and claim-support findings as advisory.
     """
     return await shared.read(wiki.lint, params)
 
@@ -244,6 +245,8 @@ async def wiki_page_add(
     status: Literal["active", "disputed", "outdated"] = "active",
     evidence: Union[Evidence, str, None] = None,
     stance: Union[Stances, str, None] = None,
+    claim_texts: Union[List[Annotated[str, Field(min_length=1, max_length=4000)]],
+                       Annotated[str, Field(min_length=1, max_length=4000)], None] = None,
     reason: Reason | None = None,
     dry_run: bool = False,
     request_key: wm.Key | None = None,
@@ -252,7 +255,7 @@ async def wiki_page_add(
 
     参数全部是顶层扁平字段，不要套在 params 里。前置：先用 wiki-search 避免重复页面。
     body 是 Markdown 正文，可直接写 [页面标题](piece://wiki/<UUID>) 链接（导航用，不是语义关系）；UUID 从 wiki-get 读取，[[标题]] 不会自动解析。
-    evidence 每项 "CHUNK_ID:定位"，用法同图谱的 knowledge-object-add。页面与图谱实体彼此独立，写页不建图；
+    evidence 每项 "CHUNK_ID:定位"，用法同图谱的 knowledge-object-add。claim_texts 可给一条应用于全部证据，或按证据顺序逐条对应，内容须逐字出现在页面正文中。页面与图谱实体彼此独立，写页不建图；
     页面 kind 与图实体 kind 同名不代表同一条记录。
     提交后用 wiki-get 读回 data.pages[0].id；index_status!=current 时用 wiki-rebuild-index 恢复。
     需要可靠重试时调用前指定 request_key；丢响应先用 wiki-request 查询。同键只能用于同内容，来源变化后先查原回执。
@@ -261,7 +264,8 @@ async def wiki_page_add(
     values = {"kind": kind, "title": title, "summary": summary or None, "body": body or None, "status": status,
               "aliases": shared.intent_coerce(aliases)}
     return await shared.intent_write(wiki, "page", "add", values, evidence, stance,
-                                     reason=reason, dry_run=dry_run, request_key=request_key, actor="mcp:wiki")
+                                     reason=reason, dry_run=dry_run, request_key=request_key, actor="mcp:wiki",
+                                     claim_texts=claim_texts)
 
 
 @mcp.tool(name="wiki-page-update", annotations=shared.INTENT_UPDATE)
@@ -277,6 +281,8 @@ async def wiki_page_update(
     status: Literal["active", "disputed", "outdated"] | None = None,
     evidence: Union[Evidence, str, None] = None,
     stance: Union[Stances, str, None] = None,
+    claim_texts: Union[List[Annotated[str, Field(min_length=1, max_length=4000)]],
+                       Annotated[str, Field(min_length=1, max_length=4000)], None] = None,
     reason: Reason | None = None,
     dry_run: bool = False,
     request_key: wm.Key | None = None,
@@ -286,11 +292,11 @@ async def wiki_page_update(
     前置：id、expected_revision、expected_content_hash 三个都必填，且全部来自 wiki-get 的
     record.id / record.revision / record.content_hash；两个并发条件缺一不可，因为 MD 可能被外部编辑器改过。
     哈希不符返回 CONTENT_CONFLICT、版本不符返回 VERSION_CONFLICT，重读后再决定，不要只换并发条件覆盖。
-    被替换的页面保留本地恢复副本（回执给出路径）。evidence/stance/request_key 用法同 wiki-page-add。
+    被替换的页面保留本地恢复副本（回执给出路径）。evidence/stance/claim_texts/request_key 用法同 wiki-page-add。
     """
     values = {"kind": kind, "title": title, "summary": summary, "body": body, "status": status,
               "aliases": shared.intent_coerce(aliases)}
     return await shared.intent_write(wiki, "page", "update", values, evidence, stance,
                                      reason=reason, dry_run=dry_run, request_key=request_key, actor="mcp:wiki",
                                      record_id=id, expected_revision=expected_revision,
-                                     expected_content_hash=expected_content_hash)
+                                     expected_content_hash=expected_content_hash, claim_texts=claim_texts)

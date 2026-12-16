@@ -16,7 +16,7 @@ description: 使用 Piece CLI 按需把资料编译成 Markdown 知识页、为�
 | 用户意图 | 路线 |
 | --- | --- |
 | 查资料、回答问题 | `wiki search` → `wiki get page` → 必要时核对来源 → 回答，不写入 |
-| 保存结论、编译或修改知识页 | 按下文最小命令写入 |
+| 保存结论、编译或修改知识页 | 按下文编译流程准备草稿，先预检再提交 |
 | 只给已有页面补证据 | `references/apply.md#仅补证据`；不改摘要凑更新 |
 | 核查失效与争议 | `wiki lint` → 读候选页面与来源 → 报告，不自动修复 |
 | 索引缺失或外部改了 MD | `wiki rebuild-index`（见 `references/recovery.md`） |
@@ -39,6 +39,17 @@ description: 使用 Piece CLI 按需把资料编译成 Markdown 知识页、为�
 正文较长时用 `--body-file -` 从 stdin 读（heredoc 即可），不必先写文件。
 
 只在用户要求保存时写入；删除先 `--dry-run` 预览影响，用户确认后才加 `--yes`。失败回执带 `next_command` 时照它执行一次。
+
+## 来源编译流程
+
+1. 找到来源文件并读相关卡片与原页。对每个 `file_id` 查询 `<PIECE> wiki references LIBRARY_UUID FILE_ID`，再用 `<PIECE> wiki search` 找同主题页面。
+2. 读取候选页面及其证据，判断来源变化实际影响了哪些页面。不要因为文件更新就重写整库，也不要按标题创建重复页。
+3. 为每条重要主张提取来源中的精确引文，标明 `supports`、`contradicts` 或 `context`。把页面中的对应完整句子或段落作为 `claim_text` 附到证据上。claim_text 必须逐字存在于最终 Markdown 正文。
+4. 多页改动使用 `wiki apply` 批次。先生成请求键，并在 `--dry-run` 预检与正式提交时都使用它。这样新页面 UUID 在两次操作间保持稳定，可用于页面互链。检查每个页面回执的 `preview.changed_fields`、`preview.metadata_changes`、`preview.body_diff` 和 `preview.evidence_changes`。证据预览包含主张、立场、来源定位和引文摘要。
+5. 对比草稿与已存内容，确认没有覆盖无关结论，也没有未处理的反方证据。然后以相同请求键、相同请求内容提交，检查逐页结果与读回。
+6. 运行 `wiki lint`。检查 `DUPLICATE_PAGE_NAME`、`DUPLICATE_CLAIM`、`CLAIM_NO_SUPPORTING_EVIDENCE` 与 `CLAIM_HAS_CONTRADICTING_EVIDENCE`，然后读取候选页面和来源，区分真实矛盾、不同语境与重复表达。Lint 仅比较明确记录的立场，不判断引文是否真的支持主张。对 `SOURCE_REANCHORED` 重新核对新卡片上下文；对 `SOURCE_AMBIGUOUS` 先查原文并明确定位；对 `EVIDENCE_CLAIM_MISSING` 修正文内主张或删除失效关联。只报告维护建议，不自动修订。
+
+Piece 不在导入时调用模型。由当前连接的 AI 起草与合并内容，Piece 的预检和写入工具负责验证并显示差异。
 
 ## 按需读参考
 

@@ -704,7 +704,7 @@ def test_evidence_location_changes_on_edit_delete_and_reindex(knowledge_base):
     _execute("DELETE FROM chunks WHERE id=?", (cid,))
     _execute("INSERT INTO chunks (file_id, doc_title, chunk_text, chunk_index) VALUES (?,?,?,?)",
              (fid, "资料", "重新索引的正文", 0))
-    assert knowledge.get_record(kind="evidence", id=eid)["record"]["location_status"] == "missing"
+    assert knowledge.get_record(kind="evidence", id=eid)["record"]["location_status"] == "changed"
 
     # 资料层变化不影响知识对象与其证据快照。
     assert knowledge.get_record(kind="object", id=oid)["record"]["summary"] == "保留正文"

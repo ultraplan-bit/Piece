@@ -373,18 +373,21 @@ class WikiWorkbench(WorkbenchBase):
 
     def edit_evidence(self, page_id):
         record = self.detail["record"]
-        draft = {"source_kind": "user", "stance": "supports", "source_title": "", "source_url": "", "quote": "",
+        draft = {"source_kind": "user", "stance": "supports", "source_title": "", "source_url": "", "claim_text": "", "quote": "",
                  "source_library_id": self.detail["library_id"], "source_file_id": "", "source_chunk_id": ""}
 
         def fields():
             self.field("source_kind", draft, options=("user", "external", "piece"))
             self.field("stance", draft, options=("supports", "contradicts", "context"))
-            for name in ("source_title", "source_url", "source_library_id", "source_file_id", "source_chunk_id", "quote"):
-                self.field(name, draft, multiline=name == "quote")
+            for name in ("source_title", "source_url", "source_library_id", "source_file_id", "source_chunk_id", "claim_text", "quote"):
+                self.field(name, draft, multiline=name in {"claim_text", "quote"})
+            ui.label(self.text("claim_text_hint")).classes("text-xs theme-text-muted")
             ui.label(self.text("evidence_hint")).classes("text-xs theme-text-muted")
 
         def payload():
             item = {"page": {"id": page_id}, **{k: draft[k] for k in ("source_kind", "stance", "quote")}}
+            if draft["claim_text"].strip():
+                item["claim_text"] = draft["claim_text"]
             if draft["source_title"]:
                 item["source_title"] = draft["source_title"]
             if draft["source_kind"] == "external":
@@ -429,9 +432,13 @@ class WikiWorkbench(WorkbenchBase):
             for issue in data["issues"]:
                 with ui.row().classes("w-full items-center gap-2 py-2 knowledge-list-item"):
                     ui.label(self.lint_label(issue["code"])).classes("text-sm break-words")
+                    if issue.get("claim_text"):
+                        ui.label(self.text("claim_text_label") + " · " + issue["claim_text"]).classes("text-xs break-words theme-text-muted")
                     for kind in ("page", "evidence"):
                         if issue.get(kind + "_id"):
                             ui.button(self.text("open_" + kind), on_click=partial(self.select, kind, issue[kind + "_id"])).props("flat dense no-caps")
+                    for evidence_id in issue.get("evidence_ids", []):
+                        ui.button(self.text("open_evidence"), on_click=partial(self.select, "evidence", evidence_id)).props("flat dense no-caps")
                     if issue.get("target_id"):
                         ui.label(self.text("target_page") + " · " + issue["target_id"]).classes("text-xs break-all theme-text-muted")
                     for candidate in issue.get("candidates", []):

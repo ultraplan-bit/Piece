@@ -200,6 +200,20 @@ piece wiki page add --kind concept --title "Incremental maintenance" \
 
 Page evidence must quote source text verbatim. An agent can use `piece chunk extract` to extract an exact substring by line number or match; the retrieval MCP's `extract-quote` provides the same capability. CLI `--out` writes an evidence file. If a match is not unique, narrow it with `--lines` rather than guessing the first hit.
 
+### Compile and incrementally maintain pages from sources
+
+The connected AI reads sources and drafts page content. Piece handles source resolution, preflight validation, change previews, and controlled writes. Piece does not call a model automatically when a file is imported.
+
+1. Find a file with `piece search` or `piece file list`, then read its relevant chunks and source pages. For each source, run `piece wiki references LIBRARY_UUID FILE_ID` to find pages that already cite it. Use `piece wiki search` to check for related pages before creating another one.
+2. Read the existing pages, evidence, and source status before deciding whether to create or revise a page. Extract exact quotes for important claims and choose a supporting, contradicting, or contextual stance.
+3. Put each claim in the page body and set `claim_text` on its corresponding evidence. CLI intent commands accept repeated `--claim-text` values. One value applies to all evidence in that command, while multiple values map by evidence order. Batch `wiki apply` accepts `claim_text` on each evidence record. Piece checks that claim text appears verbatim in the final page body.
+4. Choose a request key before preflighting a multi-page compilation, then run `piece wiki apply --input DRAFT.json --dry-run --request-id REQUEST_KEY`. Review each page's `preview.changed_fields`, `preview.metadata_changes`, `preview.body_diff`, and `preview.evidence_changes`, then resolve reported errors. Preflight does not write Markdown. The request key keeps new page UUIDs stable between preview and submission, so page links can use UUIDs from the preview.
+5. After checking the changes and evidence, submit the unchanged request with the same key and read it back, for example with `piece wiki apply --input DRAFT.json --request-id REQUEST_KEY --read-back`. Pages commit independently, so check each page result before handling failures.
+
+If an external edit removes or changes a linked claim, `wiki lint` reports `EVIDENCE_CLAIM_MISSING`. Lint also reports pages with matching titles or aliases, claims repeated across pages, claims without any evidence marked as supporting, and claims that have both supporting and contradicting stances. It does not determine whether a quote semantically supports a claim and does not repair pages. The agent should read the original sources and related pages, then report contradictions, stale information, and knowledge gaps.
+
+After a source reindex, a quote that has one match in the same file is reported as `reanchored` with the current chunk location. Check the surrounding context before relying on it. Multiple matches are reported as `ambiguous` and are never selected automatically. `source_chunk_id` preserves the chunk ID from when the evidence was recorded. `resolved_source_chunk_id` gives the current chunk for this read.
+
 ### Write through MCP
 
 Prefer intent tools with flat arguments:
@@ -207,7 +221,7 @@ Prefer intent tools with flat arguments:
 - `piece-wiki`: `wiki-page-add` / `wiki-page-update`.
 - `piece-graph`: `knowledge-object-add` / `knowledge-object-update` / `knowledge-relation-add` / `knowledge-relation-update`.
 
-Inline evidence as `CHUNK_ID:line` or `CHUNK_ID:grep=substring`; `request_key` is generated and returned automatically. These tools share assembly logic with CLI commands such as `wiki page add` and `graph object add`.
+Inline evidence as `CHUNK_ID:line` or `CHUNK_ID:grep=substring`; `request_key` is generated and returned automatically. `claim_texts` on `wiki-page-add/update` applies one claim to all evidence or maps multiple claims in order. Batch tools use `claim_text` on each Wiki evidence record. These tools share assembly logic with CLI intent commands.
 
 Use the batch tools `wiki-apply` / `knowledge-apply` when submitting multiple records at once or when you need field-level control.
 

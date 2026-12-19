@@ -25,6 +25,16 @@ SETTING_ITEMS = (
     ("mcp", "settings.mcp"), ("zotero", "zotero.title"),
     ("storage", "settings.storage"), ("webdav", "settings.webdav"),
 )
+SETTING_ICONS = {
+    "appearance": "palette",
+    "embedding": "memory",
+    "ocr": "document_scanner",
+    "office": "description",
+    "mcp": "settings_input_component",
+    "zotero": "local_library",
+    "storage": "folder",
+    "webdav": "cloud_sync",
+}
 
 # 搜索同时匹配中文概念、英文界面名和配置键；不读取配置值。
 SETTING_FIELDS = {
@@ -250,6 +260,13 @@ def _section(title, hint=None):
             ui.label(hint).classes("text-xs theme-text-muted leading-relaxed")
 
 
+@contextmanager
+def _setting_group():
+    """macOS System Settings 风格的白色圆角分组卡片。"""
+    with ui.column().classes("settings-group-card gap-0"):
+        yield
+
+
 def _connection_test(handlers, group):
     callback = getattr(handlers, f"test_{'office_converter' if group == 'office' else group + '_connection'}")
     with ui.row().classes("settings-connection-test"):
@@ -308,6 +325,7 @@ def render_settings_middle(selected_setting: dict, ui_refs: dict, on_select_sett
                             "flat dense no-caps no-ripple align=left"
                         ).classes("settings-nav-item settings-nav-active" if selected_setting["value"] == key
                                   else "settings-nav-item") as button:
+                            ui.icon(SETTING_ICONS.get(key, "tune"), size="16px").props("aria-hidden=true")
                             ui.label(t(label)).classes("flex-1 text-left")
                             ui.label(t("settings.unsaved_short")).classes("settings-dirty").bind_visibility_from(
                                 settings_handlers, "dirty_groups", backward=lambda groups, group=key: group in groups)
@@ -469,51 +487,54 @@ def render_settings_right(selected_setting: dict, settings_form: dict, settings_
 
 def _render_appearance_settings(form, handlers, apply_theme_callback):
     _section(t("settings_appearance.title"), t("settings.auto_save"))
-    with _setting_row(t("settings_appearance.theme"), key="theme", handlers=handlers, native_label=False):
-        def change_theme(event):
-            previous = get_settings().appearance.theme
-            if event.value == previous:
-                return
-            form["theme"] = event.value
-            if handlers.save_settings_form("appearance", notify=False):
-                apply_theme_callback(event.value)
-            else:
-                form["theme"] = previous
-                theme.set_value(previous)
-                apply_theme_callback(previous)
+    with _setting_group():
+        with _setting_row(t("settings_appearance.theme"), key="theme", handlers=handlers, native_label=False):
+            def change_theme(event):
+                previous = get_settings().appearance.theme
+                if event.value == previous:
+                    return
+                form["theme"] = event.value
+                if handlers.save_settings_form("appearance", notify=False):
+                    apply_theme_callback(event.value)
+                else:
+                    form["theme"] = previous
+                    theme.set_value(previous)
+                    apply_theme_callback(previous)
 
-        theme = ui.toggle({"light": t("settings_appearance.theme_light"), "dark": t("settings_appearance.theme_dark"),
-                           "pink": t("settings_appearance.theme_pink")}, value=form.get("theme", "light"),
-                          on_change=change_theme).props("dense unelevated no-caps")
-        theme._props["aria-label"] = t("settings_appearance.theme")
-    with _setting_row(t("settings_appearance.language"), t("settings_appearance.language_hint"), key="language", handlers=handlers, native_label=False):
-        def change_language(event):
-            previous = get_settings().appearance.language
-            if event.value == previous:
-                return
-            form["language"] = event.value
-            if not handlers.save_settings_form("appearance", notify=False):
-                form["language"] = previous
-                language.set_value(previous)
+            theme = ui.toggle({"light": t("settings_appearance.theme_light"), "dark": t("settings_appearance.theme_dark"),
+                               "pink": t("settings_appearance.theme_pink")}, value=form.get("theme", "light"),
+                              on_change=change_theme).props("dense unelevated no-caps")
+            theme._props["aria-label"] = t("settings_appearance.theme")
+        with _setting_row(t("settings_appearance.language"), t("settings_appearance.language_hint"), key="language", handlers=handlers, native_label=False):
+            def change_language(event):
+                previous = get_settings().appearance.language
+                if event.value == previous:
+                    return
+                form["language"] = event.value
+                if not handlers.save_settings_form("appearance", notify=False):
+                    form["language"] = previous
+                    language.set_value(previous)
 
-        language = ui.select(SUPPORTED_LANGUAGES, value=form.get("language", "zh"), on_change=change_language).props(
-            "dense outlined hide-bottom-space").classes("settings-language w-full")
-        language._props["aria-label"] = t("settings_appearance.language")
-        ui.button(t("settings.refresh_interface"), on_click=lambda: ui.navigate.reload(), color=None).props(
-            "flat dense no-caps").bind_visibility_from(handlers, "language_changed")
+            language = ui.select(SUPPORTED_LANGUAGES, value=form.get("language", "zh"), on_change=change_language).props(
+                "dense outlined hide-bottom-space").classes("settings-language w-full")
+            language._props["aria-label"] = t("settings_appearance.language")
+            ui.button(t("settings.refresh_interface"), on_click=lambda: ui.navigate.reload(), color=None).props(
+                "flat dense no-caps").bind_visibility_from(handlers, "language_changed")
 
 
 def _render_embedding_settings(form, handlers):
     _section(t("settings_embedding.section_model"), t("settings_embedding.change_hint"))
-    _text_field(form, "base_url", t("settings_embedding.base_url"), validation=lambda value: _url_error(value, required=True), handlers=handlers)
-    _text_field(form, "api_key", t("settings_embedding.api_key"), password=True, handlers=handlers)
-    _text_field(form, "model", t("settings_embedding.model"), validation=lambda value: None if str(value or "").strip() else t("settings.required"), handlers=handlers)
-    _number_field(form, "vector_dim", t("settings_embedding.vector_dim"), 1, 65536, handlers=handlers)
-    _number_field(form, "max_tokens", t("settings_embedding.max_tokens"), 1, 1048576,
-                  hint=t("settings_embedding.max_tokens_tooltip"), handlers=handlers)
-    _connection_test(handlers, "embedding")
-    with _expansion(handlers, "embedding-performance", t("settings_performance.title"), icon="tune"):
-        _render_performance_fields(form, handlers)
+    with _setting_group():
+        _text_field(form, "base_url", t("settings_embedding.base_url"), validation=lambda value: _url_error(value, required=True), handlers=handlers)
+        _text_field(form, "api_key", t("settings_embedding.api_key"), password=True, handlers=handlers)
+        _text_field(form, "model", t("settings_embedding.model"), validation=lambda value: None if str(value or "").strip() else t("settings.required"), handlers=handlers)
+        _number_field(form, "vector_dim", t("settings_embedding.vector_dim"), 1, 65536, handlers=handlers)
+        _number_field(form, "max_tokens", t("settings_embedding.max_tokens"), 1, 1048576,
+                      hint=t("settings_embedding.max_tokens_tooltip"), handlers=handlers)
+        _connection_test(handlers, "embedding")
+    with _setting_group():
+        with _expansion(handlers, "embedding-performance", t("settings_performance.title"), icon="tune"):
+            _render_performance_fields(form, handlers)
 
 
 def _render_performance_fields(form, handlers):
@@ -531,12 +552,13 @@ def _render_performance_fields(form, handlers):
 
 def _render_mcp_settings(form, handlers):
     _section(t("settings_mcp.services_title"), t("settings_mcp.key_hint"))
-    port = _number_field(form, "mcp_port", t("settings_mcp.retrieval_port"), 1024, 65535,
-                         hint=t("settings_mcp.retrieval_port_hint"), handlers=handlers)
-    port.validation = lambda value: _integer_error(value, 1024, 65535) or next(
-        (error for error in (_integer_error(derived, 1024, 65535)
-                             for derived in get_service_ports(int(value or 0)).values()) if error), None)
-    _switch_field(form, "mcp_auth_enabled", t("settings_mcp.auth_enabled"), hint=t("settings_mcp.auth_enabled_hint"), handlers=handlers)
+    with _setting_group():
+        port = _number_field(form, "mcp_port", t("settings_mcp.retrieval_port"), 1024, 65535,
+                             hint=t("settings_mcp.retrieval_port_hint"), handlers=handlers)
+        port.validation = lambda value: _integer_error(value, 1024, 65535) or next(
+            (error for error in (_integer_error(derived, 1024, 65535)
+                                 for derived in get_service_ports(int(value or 0)).values()) if error), None)
+        _switch_field(form, "mcp_auth_enabled", t("settings_mcp.auth_enabled"), hint=t("settings_mcp.auth_enabled_hint"), handlers=handlers)
     _section(t("settings.service_overview"), t("settings.service_overview_hint"))
 
     def address(base_port, service):
@@ -544,37 +566,41 @@ def _render_mcp_settings(form, handlers):
             return "—"
         return f"http://127.0.0.1:{get_service_ports(int(base_port))[SERVICE_NAMES[service]]}/mcp"
 
-    for service in MCP_SERVICES:
-        if service == "zotero":
-            continue
-        with _expansion(handlers, f"mcp-{service}", SERVICE_NAMES[service], icon="dns").classes("settings-service") as expansion:
-            with expansion.add_slot("header"):
-                with ui.column().classes("settings-service-summary gap-1 flex-1 min-w-0"):
-                    ui.label(SERVICE_NAMES[service]).classes("text-sm font-medium theme-text")
-                    ui.label().classes("setting-hint font-mono").bind_text_from(
-                        port, "value", backward=lambda value, item=service: address(value, item))
-                ui.label().classes("settings-service-status text-xs theme-text-secondary").bind_text_from(
+    with _setting_group():
+        for service in MCP_SERVICES:
+            if service == "zotero":
+                continue
+            with _expansion(handlers, f"mcp-{service}", SERVICE_NAMES[service], icon="dns").classes("settings-service") as expansion:
+                with expansion.add_slot("header"):
+                    with ui.column().classes("settings-service-summary gap-1 flex-1 min-w-0"):
+                        ui.label(SERVICE_NAMES[service]).classes("text-sm font-medium theme-text")
+                        ui.label().classes("setting-hint font-mono").bind_text_from(
+                            port, "value", backward=lambda value, item=service: address(value, item))
+                    ui.label().classes("settings-service-status text-xs theme-text-secondary").bind_text_from(
+                        handlers, "effect_message", backward=lambda _, item=service:
+                        t("settings.service_" + ((mcp_service_status(item) or {}).get("status") or "unknown")))
+                ui.label().classes("setting-hint").bind_text_from(
                     handlers, "effect_message", backward=lambda _, item=service:
-                    t("settings.service_" + ((mcp_service_status(item) or {}).get("status") or "unknown")))
-            ui.label().classes("setting-hint").bind_text_from(
-                handlers, "effect_message", backward=lambda _, item=service:
-                t("settings.active_address", address=address(get_settings().mcp.port, item)))
-            _render_mcp_api_key(form, handlers, service)
+                    t("settings.active_address", address=address(get_settings().mcp.port, item)))
+                _render_mcp_api_key(form, handlers, service)
     _section(t("settings_mcp.include_images"))
-    _switch_field(form, "mcp_include_images_default", t("settings_mcp.include_images"), hint=t("settings_mcp.include_images_hint"), handlers=handlers)
-    with ui.column().classes("w-full gap-0").bind_visibility_from(form, "mcp_include_images_default"):
-        _number_field(form, "mcp_max_images_per_call", t("settings_mcp.max_images"), 1, 20, handlers=handlers)
+    with _setting_group():
+        _switch_field(form, "mcp_include_images_default", t("settings_mcp.include_images"), hint=t("settings_mcp.include_images_hint"), handlers=handlers)
+        with ui.column().classes("w-full gap-0").bind_visibility_from(form, "mcp_include_images_default"):
+            _number_field(form, "mcp_max_images_per_call", t("settings_mcp.max_images"), 1, 20, handlers=handlers)
 
 
 def _render_zotero_settings(form, handlers):
     _section(t("zotero.local_title"), t("zotero.local_hint"))
-    _switch_field(form, "zotero_write_enabled", t("zotero.enable_write"), hint=t("zotero.write_hint"), handlers=handlers)
+    with _setting_group():
+        _switch_field(form, "zotero_write_enabled", t("zotero.enable_write"), hint=t("zotero.write_hint"), handlers=handlers)
     _section(t("zotero.mcp_title"), t("zotero.mcp_hint"))
-    _switch_field(form, "mcp_zotero_enabled", t("zotero.enable_mcp"), hint=t("zotero.mcp_restart"), handlers=handlers)
-    with ui.column().classes("w-full gap-0").bind_visibility_from(form, "mcp_zotero_enabled"):
-        _number_field(form, "mcp_zotero_port", t("zotero.mcp_port"), 1024, 65535, handlers=handlers)
-        _render_mcp_api_key(form, handlers, "zotero")
-        _switch_field(form, "mcp_zotero_auth_enabled", t("zotero.mcp_auth"), hint=t("zotero.mcp_auth_hint"), handlers=handlers)
+    with _setting_group():
+        _switch_field(form, "mcp_zotero_enabled", t("zotero.enable_mcp"), hint=t("zotero.mcp_restart"), handlers=handlers)
+        with ui.column().classes("w-full gap-0").bind_visibility_from(form, "mcp_zotero_enabled"):
+            _number_field(form, "mcp_zotero_port", t("zotero.mcp_port"), 1024, 65535, handlers=handlers)
+            _render_mcp_api_key(form, handlers, "zotero")
+            _switch_field(form, "mcp_zotero_auth_enabled", t("zotero.mcp_auth"), hint=t("zotero.mcp_auth_hint"), handlers=handlers)
 
 
 async def _copy_text(text, success):
@@ -595,42 +621,44 @@ def _render_mcp_api_key(form, handlers, service):
 
 def _render_storage_settings(form, handlers):
     _section(t("settings_storage.title"), t("settings_storage.server_path_hint"))
-    with _setting_row(t("settings_storage.current_path")):
-        ui.label(str(get_settings().get_data_path())).classes("settings-path text-sm font-mono theme-text")
-        ui.button(t("settings_storage.copy_path"), icon="content_copy", color=None,
-                  on_click=lambda: _copy_text(str(get_settings().get_data_path()), t("settings_storage.path_copied"))).props(
-                      "flat dense no-caps")
-    _text_field(form, "data_path", t("settings_storage.data_path"), hint=t("settings_storage.no_migration"),
-                validation=lambda value: None if str(value or "").strip() and Path(str(value).strip()).expanduser().is_absolute()
-                else t("settings.invalid_path"), handlers=handlers)
+    with _setting_group():
+        with _setting_row(t("settings_storage.current_path")):
+            ui.label(str(get_settings().get_data_path())).classes("settings-path text-sm font-mono theme-text")
+            ui.button(t("settings_storage.copy_path"), icon="content_copy", color=None,
+                      on_click=lambda: _copy_text(str(get_settings().get_data_path()), t("settings_storage.path_copied"))).props(
+                          "flat dense no-caps")
+        _text_field(form, "data_path", t("settings_storage.data_path"), hint=t("settings_storage.no_migration"),
+                    validation=lambda value: None if str(value or "").strip() and Path(str(value).strip()).expanduser().is_absolute()
+                    else t("settings.invalid_path"), handlers=handlers)
 
 
 def _render_ocr_settings(form, handlers):
     _section(t("settings_ocr.title"), t("settings.parser_effect_hint"))
-    with _setting_row(t("settings_ocr.provider"), key="ocr_provider", handlers=handlers):
-        def change_provider(event):
-            form["ocr_provider"] = event.value
-            provider_fields.refresh()
+    with _setting_group():
+        with _setting_row(t("settings_ocr.provider"), key="ocr_provider", handlers=handlers):
+            def change_provider(event):
+                form["ocr_provider"] = event.value
+                provider_fields.refresh()
 
-        provider = ui.select({"paddle": t("settings_ocr.provider_paddle"),
-                   "paddle_local": t("settings_ocr.provider_paddle_local"), "vlm": t("settings_ocr.provider_vlm"),
-                   "mineru": t("settings_ocr.provider_mineru"),
-                   "mineru_local": t("settings_ocr.provider_mineru_local")}, label=t("settings_ocr.provider"),
-                  value=form.get("ocr_provider", "paddle"),
-                  on_change=change_provider).props(
-                      "dense outlined hide-bottom-space").classes("settings-provider").bind_enabled_from(
-                          handlers, "saving", backward=lambda value: not value)
-        provider._props.update({"for": "setting-ocr_provider", "aria-label": t("settings_ocr.provider")})
+            provider = ui.select({"paddle": t("settings_ocr.provider_paddle"),
+                       "paddle_local": t("settings_ocr.provider_paddle_local"), "vlm": t("settings_ocr.provider_vlm"),
+                       "mineru": t("settings_ocr.provider_mineru"),
+                       "mineru_local": t("settings_ocr.provider_mineru_local")}, label=t("settings_ocr.provider"),
+                      value=form.get("ocr_provider", "paddle"),
+                      on_change=change_provider).props(
+                          "dense outlined hide-bottom-space").classes("settings-provider").bind_enabled_from(
+                              handlers, "saving", backward=lambda value: not value)
+            provider._props.update({"for": "setting-ocr_provider", "aria-label": t("settings_ocr.provider")})
 
-    @ui.refreshable
-    def provider_fields():
-        {"paddle": _render_ocr_paddle_fields, "paddle_local": _render_ocr_paddle_local_fields,
-         "vlm": _render_ocr_vlm_fields,
-         "mineru": _render_ocr_mineru_fields,
-         "mineru_local": _render_ocr_mineru_local_fields}.get(form.get("ocr_provider"), _render_ocr_paddle_fields)(form, handlers)
+        @ui.refreshable
+        def provider_fields():
+            {"paddle": _render_ocr_paddle_fields, "paddle_local": _render_ocr_paddle_local_fields,
+             "vlm": _render_ocr_vlm_fields,
+             "mineru": _render_ocr_mineru_fields,
+             "mineru_local": _render_ocr_mineru_local_fields}.get(form.get("ocr_provider"), _render_ocr_paddle_fields)(form, handlers)
 
-    provider_fields()
-    _connection_test(handlers, "ocr")
+        provider_fields()
+        _connection_test(handlers, "ocr")
 
 
 def _render_ocr_paddle_fields(form, handlers):
@@ -706,23 +734,25 @@ def _render_ocr_mineru_local_fields(form, handlers):
 
 def _render_office_settings(form, handlers):
     _section(t("settings_office.title"), t("settings.parser_effect_hint"))
-    _select_field(form, "office_converter", t("settings_office.converter"), {
-        "auto": t("settings_office.converter_auto"), "com": t("settings_office.backend_com"),
-        "libreoffice": t("settings_office.backend_libreoffice"), "off": t("settings_office.converter_off"),
-    }, hint=t("settings_office.converter_hint"), handlers=handlers)
-    with ui.column().classes("w-full gap-0").bind_visibility_from(
-            form, "office_converter", backward=lambda value: value in {"auto", "libreoffice"}):
-        _text_field(form, "office_libreoffice_path", t("settings_office.libreoffice_path"), hint=t("settings_office.libreoffice_path_hint"), handlers=handlers)
-    _connection_test(handlers, "office")
+    with _setting_group():
+        _select_field(form, "office_converter", t("settings_office.converter"), {
+            "auto": t("settings_office.converter_auto"), "com": t("settings_office.backend_com"),
+            "libreoffice": t("settings_office.backend_libreoffice"), "off": t("settings_office.converter_off"),
+        }, hint=t("settings_office.converter_hint"), handlers=handlers)
+        with ui.column().classes("w-full gap-0").bind_visibility_from(
+                form, "office_converter", backward=lambda value: value in {"auto", "libreoffice"}):
+            _text_field(form, "office_libreoffice_path", t("settings_office.libreoffice_path"), hint=t("settings_office.libreoffice_path_hint"), handlers=handlers)
+        _connection_test(handlers, "office")
 
 
 def _render_webdav_settings(form, handlers):
     _section(t("settings_webdav.title"), t("settings_webdav.connection_only"))
-    _switch_field(form, "webdav_enabled", t("settings_webdav.enabled"), handlers=handlers)
-    ui.label(t("settings.connection_disabled_hint")).classes("setting-hint settings-disabled-note").bind_visibility_from(
-        form, "webdav_enabled", backward=lambda value: not value)
-    _text_field(form, "webdav_hostname", t("settings_webdav.hostname"), hint=t("settings_webdav.hostname_hint"),
-                validation=lambda value: _url_error(value, required=bool(form.get("webdav_enabled"))), handlers=handlers)
-    _text_field(form, "webdav_username", t("settings_webdav.username"), handlers=handlers)
-    _text_field(form, "webdav_password", t("settings_webdav.password"), hint=t("settings_webdav.password_hint"), password=True, handlers=handlers)
-    _connection_test(handlers, "webdav")
+    with _setting_group():
+        _switch_field(form, "webdav_enabled", t("settings_webdav.enabled"), handlers=handlers)
+        ui.label(t("settings.connection_disabled_hint")).classes("setting-hint settings-disabled-note").bind_visibility_from(
+            form, "webdav_enabled", backward=lambda value: not value)
+        _text_field(form, "webdav_hostname", t("settings_webdav.hostname"), hint=t("settings_webdav.hostname_hint"),
+                    validation=lambda value: _url_error(value, required=bool(form.get("webdav_enabled"))), handlers=handlers)
+        _text_field(form, "webdav_username", t("settings_webdav.username"), handlers=handlers)
+        _text_field(form, "webdav_password", t("settings_webdav.password"), hint=t("settings_webdav.password_hint"), password=True, handlers=handlers)
+        _connection_test(handlers, "webdav")

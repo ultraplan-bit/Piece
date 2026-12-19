@@ -45,7 +45,7 @@ def register(application: Any, runtime: Any) -> None:
     icon = get_icon_path()
     ui.run_with(
         application,
-        title="Piece - 个人知识库",
+        title="Piece",
         favicon=str(icon) if icon.is_file() else None,
         show_welcome_message=False,
         mount_path="/",

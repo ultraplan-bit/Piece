@@ -7,14 +7,15 @@ import pytest
 playwright = pytest.importorskip("playwright.sync_api")
 from test_collection_browser import gui_service  # noqa: F401
 from app.i18n import t
-from app.ui.styles import PINK_PRIMARY
+from app.ui.styles import DARK_PRIMARY, LIGHT_PRIMARY, PINK_PRIMARY
 
 
 @pytest.mark.parametrize("initial_theme", ["light", "dark", "pink"])
 def test_theme_changes_clear_previous_palette_after_navigation(gui_service, initial_theme):
     service = gui_service
     expect = playwright.expect
-    selected_colors = {"light": "rgb(238, 241, 243)", "dark": "rgb(54, 59, 66)", "pink": "rgb(238, 241, 243)"}
+    primary_colors = {"light": LIGHT_PRIMARY, "dark": DARK_PRIMARY, "pink": PINK_PRIMARY}
+    selected_colors = {"light": "rgb(234, 236, 240)", "dark": "rgb(46, 46, 51)", "pink": "rgb(234, 236, 240)"}
     with playwright.sync_playwright() as automation:
         browser = automation.chromium.launch(channel="msedge", headless=True)
         context = browser.new_context(viewport={"width": 1280, "height": 900},
@@ -29,7 +30,7 @@ def test_theme_changes_clear_previous_palette_after_navigation(gui_service, init
             page.locator("[data-open-settings]").click()
             # 外观是默认分组，重复点击分组会异步重建主题按钮。
             page.get_by_role("button", name=t(f"settings_appearance.theme_{theme}"), exact=True).click()
-            expect(page.locator("body")).to_have_css("--q-primary", PINK_PRIMARY if theme == "pink" else "#5898d4")
+            expect(page.locator("body")).to_have_css("--q-primary", primary_colors[theme])
             page.wait_for_function("dark => document.body.classList.contains('body--dark') === dark", arg=theme == "dark")
 
         def assert_palette(theme):
@@ -42,7 +43,7 @@ def test_theme_changes_clear_previous_palette_after_navigation(gui_service, init
                 expect(body).to_have_class(re.compile("body--dark"))
             else:
                 expect(body).not_to_have_class(re.compile("body--dark"))
-            expect(body).to_have_css("--q-primary", PINK_PRIMARY if theme == "pink" else "#5898d4")
+            expect(body).to_have_css("--q-primary", primary_colors[theme])
             expect(page.locator(".wiki-workbench .mode-active")).to_have_css("background-color", selected_colors[theme])
 
         try:

@@ -275,7 +275,7 @@ class ZoteroWorkbench:
         with ui.column().classes("zotero-connection w-full gap-1"):
             if not self.info.get("connected"):
                 with ui.row().classes("items-start gap-2"):
-                    ui.icon("info_outline").classes("zotero-connection-icon").props("aria-hidden=true")
+                    ui.icon("info").classes("zotero-connection-icon").props("aria-hidden=true")
                     ui.label(t("zotero.local_hint")).classes("text-xs theme-text-muted leading-relaxed")
             else:
                 with ui.row().classes("zotero-connection-top w-full items-center gap-2"):

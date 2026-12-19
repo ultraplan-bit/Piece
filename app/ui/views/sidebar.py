@@ -48,18 +48,52 @@ def summarize_mcp_status() -> dict[str, str]:
     return {"state": "disabled", "label": t("sidebar.mcp_status_disabled"), "badge": ""}
 
 
+_WINDOW_CONTROLS_HTML = """
+<div class="window-controls" role="group" aria-label="Window controls">
+  <span class="window-controls-divider" aria-hidden="true"></span>
+  <button type="button" class="win-ctrl-btn" data-win-action="minimize" aria-label="Minimize" title="最小化">
+    <svg width="11" height="11" viewBox="0 0 11 11" fill="none" aria-hidden="true">
+      <path d="M1.5 5.5H9.5" stroke="currentColor" stroke-width="1.15" stroke-linecap="round"/>
+    </svg>
+  </button>
+  <button type="button" class="win-ctrl-btn win-ctrl-max" data-win-action="maximize" aria-label="Maximize" title="最大化 / 还原">
+    <svg class="win-icon-maximize" width="11" height="11" viewBox="0 0 11 11" fill="none" aria-hidden="true">
+      <rect x="1.75" y="1.75" width="7.5" height="7.5" rx="1.4" stroke="currentColor" stroke-width="1.15"/>
+    </svg>
+    <svg class="win-icon-restore" width="11" height="11" viewBox="0 0 11 11" fill="none" aria-hidden="true">
+      <rect x="1.75" y="3.25" width="6" height="6" rx="1.1" stroke="currentColor" stroke-width="1.1"/>
+      <path d="M3.5 3.25V2.6C3.5 2.13 3.88 1.75 4.35 1.75H8.4C8.87 1.75 9.25 2.13 9.25 2.6V6.65C9.25 7.12 8.87 7.5 8.4 7.5H7.75" stroke="currentColor" stroke-width="1.1" stroke-linecap="round"/>
+    </svg>
+  </button>
+  <button type="button" class="win-ctrl-btn win-ctrl-close" data-win-action="close" aria-label="Close" title="关闭">
+    <svg width="11" height="11" viewBox="0 0 11 11" fill="none" aria-hidden="true">
+      <path d="M2 2L9 9M9 2L2 9" stroke="currentColor" stroke-width="1.15" stroke-linecap="round"/>
+    </svg>
+  </button>
+</div>
+"""
+
+
 def render_app_header(current_view: dict, switch_view: Callable, callbacks: dict | None = None,
                       *, state: dict | None = None, file_handlers=None):
+    callbacks = callbacks or {}
     with ui.row().classes("app-header w-full items-center flex-nowrap gap-2") as header:
-        ui.button(icon="menu", color=None, on_click=(callbacks or {}).get("toggle_navigation")).props(
+        ui.button(icon="view_sidebar", color=None, on_click=callbacks.get("toggle_navigation")).props(
             f'flat dense round size=sm aria-label="{t("workspace.navigation")}"'
         ).classes("theme-text-muted").tooltip(t("workspace.navigation"))
-        ui.label(t("app.name")).classes("app-brand font-semibold theme-text").tooltip(f"Piece v{get_version()}")
-        ui.icon("chevron_right", size="xs").classes("theme-text-muted")
-        title = ui.label().classes("app-view-title text-sm theme-text-secondary")
+        title = ui.label().classes("app-view-title")
         ui.space()
+        if open_palette := callbacks.get("open_command_palette"):
+            with ui.button(color=None, on_click=open_palette).props(
+                f'flat dense no-caps no-ripple data-open-command-palette aria-label="{t("command_palette.open")}" aria-keyshortcuts="Control+p Meta+p"'
+            ).classes("command-trigger").tooltip(f'{t("command_palette.open")} (Ctrl+P)'):
+                with ui.row().classes("items-center gap-1.5 flex-nowrap min-w-0"):
+                    ui.icon("search", size="15px").classes("shrink-0").props("aria-hidden=true")
+                    ui.label(t("command_palette.trigger")).classes("command-trigger-label truncate")
+                ui.label("Ctrl+P").classes("kbd-chip shrink-0")
+            ui.space()
         if state is not None:
-            render_task_activity(state, callbacks or {}, file_handlers)
+            render_task_activity(state, callbacks, file_handlers)
         with ui.button(t("sidebar.tools_diagnostics"), icon="build", color=None).props("flat dense no-caps").classes("app-tools theme-text-secondary"):
             with ui.menu().props("auto-close"):
                 for key, icon in DIAGNOSTIC_MENU_ITEMS:
@@ -74,6 +108,7 @@ def render_app_header(current_view: dict, switch_view: Callable, callbacks: dict
             ).classes("theme-text-muted").tooltip(t(f"sidebar.{key}"))
             if key == "settings":
                 button.props('data-open-settings aria-keyshortcuts="Control+, Meta+,"')
+        ui.html(_WINDOW_CONTROLS_HTML, sanitize=False).classes("window-controls-host")
 
     def refresh():
         if header.is_deleted:
@@ -108,6 +143,9 @@ def render_sidebar(current_view: dict, ui_refs: dict, state: dict, file_handlers
     items = {}
     with ui.column().classes("workspace-sidebar w-full h-full theme-sidebar gap-0 overflow-hidden") as sidebar:
         ui_refs["sidebar_container"] = sidebar
+        with ui.row().classes("sidebar-brand-bar w-full items-center flex-nowrap").tooltip(f"Piece v{get_version()}"):
+            ui.label("P").classes("sidebar-brand-mark").props("aria-hidden=true")
+            ui.label(t("app.name")).classes("app-brand theme-text")
         with ui.column().classes("workspace-primary w-full gap-1"):
             _render_nav_buttons(PRIMARY_NAV_ITEMS, switch_view, items)
         ui.space()

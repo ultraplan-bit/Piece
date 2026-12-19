@@ -180,7 +180,7 @@ def render_files_middle(
     """
     with ui.column().classes(
         "w-full h-full flex flex-col overflow-hidden theme-panel gap-0 library-catalog"
-    ).style("border-right: 1px solid var(--border-color)").props("data-catalog=files") as catalog:
+    ).props("data-catalog=files") as catalog:
         ui_refs["file_catalog"] = catalog
 
         def in_catalog(callback):
@@ -849,7 +849,7 @@ def render_files_right(
                 return
             selected_file = next((f for f in state.get("files_data", []) if f["id"] == state.get("selected_file_id")), None)
             with ui.row().classes("items-center gap-0 flex-nowrap"):
-                ui.button(icon="info_outline", color=None, on_click=toggle_info).props(
+                ui.button(icon="info", color=None, on_click=toggle_info).props(
                     f'flat dense round size=sm aria-label="{t("files.info_title")}"'
                 ).tooltip(t("files.info_title")).set_enabled(selected_file is not None)
                 more = ui.button(icon="more_horiz", color=None).props(

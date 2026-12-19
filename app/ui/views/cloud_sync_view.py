@@ -131,7 +131,7 @@ def render_cloud_sync_middle(
                 # 实际同步策略（与 sync_service 行为一致，不用推测的措辞）
                 with ui.column().classes("cloud-sync-strategy w-full gap-2"):
                     with ui.row().classes("items-center gap-2"):
-                        ui.icon("info_outline").classes("cloud-sync-subtle-icon").props("aria-hidden=true")
+                        ui.icon("info").classes("cloud-sync-subtle-icon").props("aria-hidden=true")
                         ui.label(t("cloud_sync.strategy")).classes("text-xs font-medium theme-text-secondary")
                     ui.label(t("cloud_sync.sync_hint")).classes("text-xs theme-text-muted").style(
                         "white-space: pre-line"

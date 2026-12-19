@@ -203,8 +203,8 @@ def help_hint(text: str, *, label: str | None = None):
 def workspace_controls(callbacks: dict, *, include_navigation: bool = True):
     """目录常驻；工具栏只提供回到目录的焦点入口。"""
     for key, icon, label in (
-        ("toggle_navigation", "menu", "workspace.navigation"),
-        ("focus_catalog", "view_sidebar", "workspace.results"),
+        ("toggle_navigation", "view_sidebar", "workspace.navigation"),
+        ("focus_catalog", "format_list_bulleted", "workspace.results"),
     ):
         if key == "toggle_navigation" and not include_navigation:
             continue
@@ -214,20 +214,19 @@ def workspace_controls(callbacks: dict, *, include_navigation: bool = True):
 
 
 def status_badge(status: str):
-    """状态徽章组件（紧凑样式）"""
-    color_map = {
-        "pending": "orange",
-        "processing": "blue",
-        "completed": "grey",
-        "indexed": "grey",
-        "failed": "red",
-        "error": "red",
-        "empty": "grey",
+    """状态徽章组件（macOS 柔和胶囊样式）"""
+    tone_map = {
+        "pending": "warning",
+        "processing": "accent",
+        "completed": "muted",
+        "indexed": "muted",
+        "failed": "danger",
+        "error": "danger",
+        "empty": "muted",
     }
-    color = color_map.get(status, "gray")
-    label = t("file_status." + status) if status in color_map else status
-    ui.badge(label, color=None if color == "grey" else color,
-             text_color="var(--text-muted)" if color == "grey" else None).props("dense outline")
+    tone = tone_map.get(status, "muted")
+    label = t("file_status." + status) if status in tone_map else status
+    ui.badge(label, color=None).props(f'dense data-tone="{tone}"').classes("mac-badge")
 
 
 def chunk_card(
@@ -447,11 +446,11 @@ def chunk_dialog(
         with ui.row().classes("w-full items-center gap-2 pt-2").style("border-top: 1px solid var(--border-color)"):
             request_close = guard_unsaved(dialog, busy=lambda: busy["value"])
             ui.space()
-            ui.button(t("chunk_dialog.btn_cancel"), on_click=request_close).props("flat").classes("theme-text-muted")
+            ui.button(t("chunk_dialog.btn_cancel"), on_click=request_close).props("flat no-caps").classes("theme-text-muted")
             ui.button(
                 save_text,
                 on_click=handle_save,
-            ).props("unelevated color=primary")
+            ).props("unelevated no-caps color=primary")
 
     dialog.on("close", on_close)
     _open_dialog(dialog)
@@ -570,11 +569,11 @@ def file_create_dialog(
 
         # 底部按钮
         with ui.row().classes("w-full justify-end gap-2 pt-2").style("border-top: 1px solid var(--border-color)"):
-            ui.button(t("file_dialog.btn_cancel"), on_click=dialog.close).props("flat").classes("theme-text-muted")
+            ui.button(t("file_dialog.btn_cancel"), on_click=dialog.close).props("flat no-caps").classes("theme-text-muted")
             ui.button(
                 t("file_dialog.btn_create"),
                 on_click=handle_create,
-            ).props("color=primary").classes("theme-card-shadow")
+            ).props("unelevated no-caps color=primary")
 
     if on_close:
         dialog.on("close", on_close)
@@ -679,7 +678,7 @@ def collection_manage_dialog(
 
             new_name.on("keydown.enter", create)
             ui.button(t("collections.create_child") if item else t("collections.create"),
-                      icon="create_new_folder", on_click=create).props("color=primary")
+                      icon="create_new_folder", on_click=create).props("unelevated no-caps color=primary")
 
         editor()
     if on_close:
@@ -798,8 +797,8 @@ def file_collections_dialog(
                     ).classes("shrink-0 theme-text-accent")
 
         with ui.row().classes("w-full justify-end gap-2 pt-2").style("border-top: 1px solid var(--border-color)"):
-            ui.button(t("chunk_dialog.btn_cancel"), on_click=dialog.close).props("flat").classes("theme-text-muted")
-            ui.button(t("chunk_dialog.btn_save"), on_click=handle_save).props("color=primary").classes("theme-card-shadow")
+            ui.button(t("chunk_dialog.btn_cancel"), on_click=dialog.close).props("flat no-caps").classes("theme-text-muted")
+            ui.button(t("chunk_dialog.btn_save"), on_click=handle_save).props("unelevated no-caps color=primary")
 
     if on_close:
         dialog.on("close", on_close)
@@ -888,8 +887,8 @@ def file_properties_dialog(
             ).props("flat dense size=sm").classes("theme-text-accent self-start")
 
         with ui.row().classes("w-full justify-end gap-2 pt-2").style("border-top: 1px solid var(--border-color)"):
-            ui.button(t("chunk_dialog.btn_cancel"), on_click=dialog.close).props("flat").classes("theme-text-muted")
-            ui.button(t("chunk_dialog.btn_save"), on_click=handle_save).props("color=primary").classes("theme-card-shadow")
+            ui.button(t("chunk_dialog.btn_cancel"), on_click=dialog.close).props("flat no-caps").classes("theme-text-muted")
+            ui.button(t("chunk_dialog.btn_save"), on_click=handle_save).props("unelevated no-caps color=primary")
 
     if on_close:
         dialog.on("close", on_close)
@@ -990,8 +989,8 @@ def card_dialog(
         with ui.row().classes("w-full items-center gap-2 pt-2").style("border-top: 1px solid var(--border-color)"):
             request_close = guard_unsaved(dialog, busy=lambda: busy["value"])
             ui.space()
-            ui.button(t("chunk_dialog.btn_cancel"), on_click=request_close).props("flat").classes("theme-text-muted")
-            ui.button(t("cards.btn_add"), on_click=handle_save).props("unelevated color=primary")
+            ui.button(t("chunk_dialog.btn_cancel"), on_click=request_close).props("flat no-caps").classes("theme-text-muted")
+            ui.button(t("cards.btn_add"), on_click=handle_save).props("unelevated no-caps color=primary")
 
     if on_close:
         dialog.on("close", on_close)

@@ -1287,5 +1287,24 @@
     "hierarchy_visible": "当前层级显示 {count} 个实体 · 同层换行不代表上下级",
     "hierarchy_empty": "当前已加载范围内没有此类关系，请切换关系类型或返回总览。",
     "hierarchy_pan_hint": "节点较多，已保留可读字号。拖动画布或缩放可查看其余节点。"
+  },
+  "command_palette": {
+    "trigger": "快速跳转…",
+    "open": "打开命令面板",
+    "placeholder": "搜索文档、切换工作区或执行命令…",
+    "empty": "没有匹配的项目",
+    "group_documents": "资料库文档",
+    "group_workspaces": "工作区",
+    "group_actions": "快捷操作",
+    "action_new_file": "新建空白文档",
+    "action_new_card": "新建知识卡片",
+    "action_upload": "导入文档…",
+    "action_toggle_sidebar": "展开 / 收起侧栏",
+    "action_theme_light": "切换到浅色外观",
+    "action_theme_dark": "切换到深色外观",
+    "action_theme_pink": "切换到粉色外观",
+    "footer_nav": "上下选择",
+    "footer_run": "确认执行",
+    "footer_close": "关闭"
   }
 }

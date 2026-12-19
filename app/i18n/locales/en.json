@@ -1287,5 +1287,24 @@
     "hierarchy_visible": "{count} entities in this hierarchy · wrapped rows remain peers",
     "hierarchy_empty": "No relationships of this type in the loaded scope. Choose another type or return to Overview.",
     "hierarchy_pan_hint": "Readable text size is preserved. Pan or zoom to inspect the remaining nodes."
+  },
+  "command_palette": {
+    "trigger": "Quick jump…",
+    "open": "Open command palette",
+    "placeholder": "Search documents, switch workspaces, or run commands…",
+    "empty": "No matching items",
+    "group_documents": "Library Documents",
+    "group_workspaces": "Workspaces",
+    "group_actions": "Quick Actions",
+    "action_new_file": "New blank document",
+    "action_new_card": "New knowledge card",
+    "action_upload": "Import documents…",
+    "action_toggle_sidebar": "Toggle sidebar",
+    "action_theme_light": "Switch to Light appearance",
+    "action_theme_dark": "Switch to Dark appearance",
+    "action_theme_pink": "Switch to Pink appearance",
+    "footer_nav": "Navigate",
+    "footer_run": "Run",
+    "footer_close": "Close"
   }
 }

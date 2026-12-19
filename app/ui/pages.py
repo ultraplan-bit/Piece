@@ -8,6 +8,7 @@ from app.ui.views.wiki_view import WikiWorkbench
 from app.ui.views.graph_view import GraphWorkbench
 from app.ui.views.zotero_view import ZoteroWorkbench
 from app.ui.views.sidebar import render_app_header
+from app.ui.command_palette import create_command_palette
 from app.ui.components import confirm_dialog, workspace_controls
 from app.ui.file_drop import render_workspace_upload
 from app.ui.workspace_state import (
@@ -312,7 +313,28 @@ def register_pages(port: int = 8689):
             if current_view["value"] == "zotero":
                 await zotero.open_item(key, server_id)
 
+        def quick_set_theme(theme: str):
+            if not settings_form:
+                settings_handlers.init_settings_form()
+            settings_form["theme"] = theme
+            if settings_handlers.save_settings_form("appearance", notify=False):
+                apply_theme(dark_mode, theme)
+                if current_view["value"] == "settings":
+                    right_column.refresh()
+            else:
+                apply_theme(dark_mode, get_settings().appearance.theme)
+
+        open_command_palette = create_command_palette(
+            state=state,
+            switch_view=switch_view,
+            open_file=open_task_file,
+            file_handlers=file_handlers,
+            toggle_navigation=toggle_navigation,
+            set_theme=quick_set_theme,
+        )
+
         ui_refs.update(toggle_navigation=toggle_navigation, focus_catalog=focus_catalog,
+                       open_command_palette=open_command_palette,
                        open_task_file=open_task_file,
                        open_reader=open_reader, open_library=open_library,
                        open_recall_result=open_recall_result,
@@ -325,18 +347,18 @@ def register_pages(port: int = 8689):
                        refresh_settings=lambda: (right_column.refresh(), sidebar_nav.refresh()),
                        set_library_view=set_library_view)
         render_workspace_upload(ui_refs, file_handlers)
-        header = render_app_header(current_view, switch_view, ui_refs, state=state, file_handlers=file_handlers)
         with ui.splitter(value=state["navigation_width"], limits=(NAVIGATION_RAIL_WIDTH, 380),
                          on_change=lambda e: remember_width("navigation_width", e.value)).props("unit=px").classes(
-            "w-full app-body workspace-splitter"
+            "w-full app-shell workspace-splitter"
         ) as navigation_splitter:
             with navigation_splitter.before:
                 sidebar_nav = render_sidebar(current_view=current_view, ui_refs=ui_refs, state=state,
                                              file_handlers=file_handlers, switch_view=switch_view)
-            with navigation_splitter.after:
+            with navigation_splitter.after, ui.column().classes("app-main-pane gap-0"):
+                header = render_app_header(current_view, switch_view, ui_refs, state=state, file_handlers=file_handlers)
                 with ui.splitter(value=state["results_width"], limits=(MIN_RESULTS_WIDTH, 800),
                                  on_change=lambda e: remember_width("results_width", e.value)).props("unit=px").classes(
-                    "w-full h-full workspace-splitter results-splitter"
+                    "w-full app-body workspace-splitter results-splitter"
                 ) as results_splitter:
                     with results_splitter.before:
                         @ui.refreshable
@@ -461,8 +483,64 @@ def register_pages(port: int = 8689):
                 client.run_javascript(f'try {{ localStorage.setItem({preferences_key}, {json.dumps(value)}); }} catch {{}}')
 
         ui_refs["remember_workspace"] = remember_workspace
+        ui.element("div").classes("window-resize-top").props("aria-hidden=true")
         ui.label().classes("sr-only").props("data-session-settings-draft").bind_visibility_from(settings_handlers, "dirty")
         ui.add_body_html("""<script>
+            (function initDesktopWindowChrome() {
+                const syncChrome = () => {
+                    const api = window.pywebview?.api;
+                    if (!api || typeof api.start_drag !== 'function') return false;
+                    document.documentElement.dataset.desktopWindow = 'true';
+                    api.is_maximized?.().then(flag => {
+                        document.documentElement.dataset.windowMaximized = flag ? 'true' : 'false';
+                    }).catch(() => {});
+                    api.set_theme_mode?.(document.body.classList.contains('body--dark')).catch(() => {});
+                    return true;
+                };
+                if (!syncChrome()) {
+                    window.addEventListener('pywebviewready', syncChrome, {once: true});
+                }
+
+                document.addEventListener('click', event => {
+                    const btn = event.target.closest?.('.win-ctrl-btn[data-win-action]');
+                    if (!btn) return;
+                    const api = window.pywebview?.api;
+                    if (!api) return;
+                    const action = btn.dataset.winAction;
+                    if (action === 'minimize') {
+                        api.minimize_window?.();
+                    } else if (action === 'maximize') {
+                        api.toggle_maximize?.().then(flag => {
+                            document.documentElement.dataset.windowMaximized = flag ? 'true' : 'false';
+                        }).catch(() => {});
+                    } else if (action === 'close') {
+                        api.close_window?.();
+                    }
+                });
+
+                document.addEventListener('mousedown', event => {
+                    if (event.button !== 0) return;
+                    const api = window.pywebview?.api;
+                    if (!api || document.documentElement.dataset.desktopWindow !== 'true') return;
+                    if (event.target.closest?.('.window-resize-top')) {
+                        event.preventDefault();
+                        api.start_resize_top?.();
+                        return;
+                    }
+                    const dragBar = event.target.closest?.('.app-header, .sidebar-brand-bar');
+                    if (!dragBar) return;
+                    if (event.target.closest?.('button, a, input, textarea, select, [role="button"], .q-btn, .win-ctrl-btn, .q-field')) return;
+                    event.preventDefault();
+                    if (event.detail === 2) {
+                        api.toggle_maximize?.().then(flag => {
+                            document.documentElement.dataset.windowMaximized = flag ? 'true' : 'false';
+                        }).catch(() => {});
+                    } else {
+                        api.start_drag?.();
+                    }
+                });
+            })();
+
             document.addEventListener('keydown', event => {
                 if (event.defaultPrevented || event.isComposing || event.shiftKey ||
                     event.target.closest('.q-dialog, .q-menu')) return;
@@ -485,11 +563,23 @@ def register_pages(port: int = 8689):
                         event.preventDefault();
                         if (!event.repeat) settings.dispatchEvent(new CustomEvent('settings-save'));
                     }
+                } else if (key === 'p') {
+                    const trigger = document.querySelector('[data-open-command-palette]');
+                    if (trigger) {
+                        event.preventDefault();
+                        if (!event.repeat) trigger.click();
+                    }
                 } else if (key === 'k') {
                     const input = document.querySelector('[data-catalog] .workspace-search input');
                     if (input) {
                         event.preventDefault();
                         if (!event.repeat) { input.focus(); input.select(); }
+                    } else {
+                        const trigger = document.querySelector('[data-open-command-palette]');
+                        if (trigger) {
+                            event.preventDefault();
+                            if (!event.repeat) trigger.click();
+                        }
                     }
                 }
             });

@@ -987,6 +987,13 @@ def _render_mcp_overview(on_select_client: Callable[[str], None] | None = None) 
             with ui.row().classes("tool-steps w-full items-center gap-2"):
                 for number, label in enumerate(("mcp_config.step_client", "mcp_config.step_services", "mcp_config.step_copy", "mcp_config.step_connect"), 1):
                     ui.label(f"{number} · {t(label)}").classes("text-xs theme-text-secondary")
+            from app.ui.views.sidebar import summarize_mcp_status
+            summary = summarize_mcp_status()
+            with ui.row().classes("w-full items-center justify-between gap-2 px-3 py-2 rounded-md mcp-status-banner"):
+                with ui.row().classes("items-center gap-2 min-w-0 flex-nowrap"):
+                    ui.element("span").classes("sidebar-mcp-dot shrink-0").props(f'data-state={summary["state"]}')
+                    ui.label(t("mcp_config.service_status_banner", status=summary["label"])).classes("text-xs font-medium theme-text truncate")
+                ui.label(t("mcp_config.mcp_vs_skill_hint")).classes("text-xs theme-text-muted truncate")
             ui.label(t("mcp_config.overview_intro")).classes("text-xs theme-text-muted")
 
         if on_select_client is not None and quick_clients:

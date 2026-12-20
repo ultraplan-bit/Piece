@@ -1742,6 +1742,86 @@ THEME_CSS = '''
     .log-row-copy { opacity: .5; }
     .log-row-copy:hover, .log-row-copy:focus-visible { opacity: 1; }
     @media (prefers-reduced-motion: no-preference) { .log-row-copy { transition: opacity .12s ease; } }
+
+    /* 降心智交互：前置就绪条、引导清单、大纲目录、弱化选填项 */
+    .library-readiness-banner {
+        background: var(--bg-control);
+        border-bottom: 1px solid var(--border-color);
+    }
+    .reader-return-btn {
+        font-size: 12px;
+        padding: 2px 8px;
+        border-radius: var(--radius-sm);
+    }
+    .reader-ref-badge {
+        font-size: 12px;
+        padding: 2px 8px;
+        border-radius: var(--radius-sm);
+    }
+    .reader-outline-menu {
+        max-height: 60vh;
+        min-width: 220px;
+        max-width: 340px;
+    }
+    .reader-outline-item {
+        min-height: 30px;
+        padding-top: 4px;
+        padding-bottom: 4px;
+    }
+    .onboarding-host {
+        min-height: 100%;
+        justify-content: center;
+    }
+    .onboarding-panel {
+        max-width: 540px;
+        padding: 24px;
+        border-radius: var(--radius-lg);
+        border: 1px solid var(--border-color);
+        background: var(--bg-panel);
+    }
+    .onboarding-step {
+        padding: 12px 14px;
+        border-radius: var(--radius-md);
+        border: 1px solid var(--border-color);
+        background: var(--bg-surface);
+    }
+    .onboarding-step-done {
+        color: #16a34a;
+    }
+    .body--dark .onboarding-step-done {
+        color: #4ade80;
+    }
+    .onboarding-primary-btn {
+        background: var(--text-accent) !important;
+        color: #fff !important;
+        border-radius: var(--radius-sm);
+        padding: 2px 10px;
+    }
+    .onboarding-action-btn {
+        border-radius: var(--radius-sm);
+        color: var(--text-primary);
+    }
+    .editor-optional-field {
+        opacity: 0.78;
+    }
+    .editor-optional-field:focus-within {
+        opacity: 1;
+    }
+    .mcp-status-banner {
+        background: var(--bg-control);
+        border: 1px solid var(--border-color);
+    }
+    .recall-filters-expansion {
+        border: 1px solid var(--border-color);
+        border-radius: var(--radius-sm);
+        background: var(--bg-surface);
+    }
+    .recall-filters-expansion .q-item {
+        min-height: 32px;
+        padding: 4px 10px;
+        font-size: 12px;
+        color: var(--text-secondary);
+    }
 </style>
 '''
 

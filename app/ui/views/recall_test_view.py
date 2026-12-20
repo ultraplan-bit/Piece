@@ -132,28 +132,38 @@ def render_recall_test_middle(recall_state: dict, ui_refs: dict):
             }''')
             query_input.props('aria-keyshortcuts="Control+Enter Meta+Enter"')
 
-            ui.input(
-                label=t("recall_test.filenames"),
-                placeholder=t("recall_test.filenames_placeholder"),
-                value=recall_state.get("filenames", ""),
-                on_change=lambda e: _conditions_changed(recall_state, ui_refs, filenames=e.value),
-            ).props("dense outlined input-class=text-sm").classes(
-                "w-full theme-card theme-border-soft"
-            )
+            filter_count = int(bool((recall_state.get("filenames") or "").strip())) + int(bool(recall_state.get("collection_names")))
+            filters_label = t("recall_test.filters_active_count", count=filter_count) if filter_count else t("recall_test.filters_toggle")
+            filters_open = recall_state.get("filters_open", bool(filter_count))
+            with ui.expansion(
+                filters_label,
+                icon="filter_list",
+                value=filters_open,
+                on_value_change=lambda e: recall_state.update(filters_open=bool(e.value)),
+            ).props("dense").classes("w-full recall-filters-expansion"):
+                with ui.column().classes("w-full pt-2 gap-2"):
+                    ui.input(
+                        label=t("recall_test.filenames"),
+                        placeholder=t("recall_test.filenames_placeholder"),
+                        value=recall_state.get("filenames", ""),
+                        on_change=lambda e: _conditions_changed(recall_state, ui_refs, filenames=e.value),
+                    ).props("dense outlined input-class=text-sm").classes(
+                        "w-full theme-card theme-border-soft"
+                    )
 
-            # 集合按名字传给检索链路（工具侧就是模糊匹配名字，不是 id）
-            ui.select(
-                [item["name"] for item in list_collections()],
-                value=list(recall_state.get("collection_names") or []),
-                multiple=True,
-                label=t("recall_test.collections"),
-                on_change=lambda e: _conditions_changed(recall_state, ui_refs, collection_names=e.value),
-            ).props("dense outlined options-dense use-chips").classes(
-                "w-full text-sm theme-card theme-border-soft"
-            )
+                    # 集合按名字传给检索链路（工具侧就是模糊匹配名字，不是 id）
+                    ui.select(
+                        [item["name"] for item in list_collections()],
+                        value=list(recall_state.get("collection_names") or []),
+                        multiple=True,
+                        label=t("recall_test.collections"),
+                        on_change=lambda e: _conditions_changed(recall_state, ui_refs, collection_names=e.value),
+                    ).props("dense outlined options-dense use-chips").classes(
+                        "w-full text-sm theme-card theme-border-soft"
+                    )
 
-            ui.switch(t("collections.include_descendants"), value=recall_state.get("include_descendants", True),
-                      on_change=lambda e: _conditions_changed(recall_state, ui_refs, include_descendants=e.value)).props("dense").classes("text-xs")
+                    ui.switch(t("collections.include_descendants"), value=recall_state.get("include_descendants", True),
+                              on_change=lambda e: _conditions_changed(recall_state, ui_refs, include_descendants=e.value)).props("dense").classes("text-xs")
 
             @ui.refreshable
             def run_button():
@@ -478,6 +488,15 @@ def _render_result(index: int, item: dict, ui_refs: dict = None, state: dict | N
 def _split_filenames(raw: str) -> list:
     """把「限定文件名」输入拆成列表（中英文逗号都认）"""
     return [part.strip() for part in raw.replace("，", ",").split(",") if part.strip()]
+
+
+async def trigger_recall_search(recall_state: dict, ui_refs: dict, query: str):
+    """外部入口（命令面板 / 资料库搜索）一键带入关键词并执行内容检索。"""
+    text = (query or "").strip()
+    if not text:
+        return
+    recall_state["query"] = text
+    await _run_search(recall_state, ui_refs)
 
 
 async def _run_search(recall_state: dict, ui_refs: dict):

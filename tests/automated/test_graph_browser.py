@@ -226,7 +226,7 @@ def test_graph_browser_independent_roundtrip(graph_gui):
             expect(page.get_by_role("button", name=gk("local_graph"), exact=True)).to_have_attribute("aria-pressed", "true")
             expect(page.locator(".nicegui-echart canvas")).to_be_visible(timeout=30000)
             middle = page.locator(".workspace-splitter").last.locator(":scope > .q-splitter__before")
-            expect(middle).to_have_css("width", "260px")
+            expect(middle).to_have_css("width", "320px")
             # 画布铺满右栏：高度跟随栏高，不再被写死成固定像素而在下方留白。
             sizes = page.evaluate("""() => {
                 const el = document.querySelector('.nicegui-echart');
@@ -350,7 +350,7 @@ def test_graph_browser_independent_roundtrip(graph_gui):
 
 def test_graph_right_pane_themes_and_narrow_layout(graph_gui):
     """长内容、窄右栏与三种主题使用同一套工具栏和阅读布局。"""
-    from app.ui.styles import PINK_PRIMARY
+    from app.ui.styles import DARK_PRIMARY, LIGHT_PRIMARY, PINK_PRIMARY
     from indexing.services import knowledge_service
 
     service = graph_gui
@@ -437,7 +437,8 @@ def test_graph_right_pane_themes_and_narrow_layout(graph_gui):
                 page.set_viewport_size({"width": 1540, "height": 1000})
                 page.locator("[data-open-settings]").click()
                 page.get_by_role("button", name=t(f"settings_appearance.theme_{theme}"), exact=True).click()
-                expect(page.locator("body")).to_have_css("--q-primary", PINK_PRIMARY if theme == "pink" else "#5898d4")
+                expected_primary = {"light": LIGHT_PRIMARY, "dark": DARK_PRIMARY, "pink": PINK_PRIMARY}[theme]
+                expect(page.locator("body")).to_have_css("--q-primary", expected_primary)
                 page.locator(".workspace-primary").get_by_role("button", name=t("sidebar.graph"), exact=True).click()
                 expect(page.locator(".graph-workbench")).to_be_visible()
                 expect(page.locator(".graph-space-picker")).to_contain_text(
@@ -473,7 +474,7 @@ def test_graph_right_pane_themes_and_narrow_layout(graph_gui):
                     expect(page.locator(".graph-canvas-tools")).to_be_visible()
                     assert_widths()
                     expect(page.locator(".graph-workbench")).to_have_css(
-                        "background-color", "rgb(32, 34, 38)" if theme == "dark" else "rgb(255, 255, 255)")
+                        "background-color", "rgb(22, 22, 24)" if theme == "dark" else "rgb(255, 255, 255)")
                     capture(f"canvas-{theme}-{width}.png", graph=True)
                     page.get_by_role("button", name=gk("objects"), exact=True).click()
                     expect(page.get_by_role("button", name=gk("objects"), exact=True)).to_have_attribute("aria-pressed", "true")

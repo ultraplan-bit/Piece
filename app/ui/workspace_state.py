@@ -5,12 +5,20 @@ import os
 from pathlib import Path
 
 
+PRIMARY_CATALOG_VIEWS = ("files", "wiki", "graph")
 RESULTS_WIDTHS = {
-    "files": 320, "wiki": 260, "graph": 260, "recall_test": 300, "zotero": 360,
+    "files": 320, "wiki": 320, "graph": 320, "recall_test": 300, "zotero": 360,
     "cloud_sync": 240, "mcp_config": 240, "skills": 240, "logs": 240, "settings": 220,
 }
 MIN_NAVIGATION_WIDTH = 160
 MIN_RESULTS_WIDTH = 220
+
+
+def set_results_width(widths: dict, view: str, value) -> None:
+    """资料库、Wiki 与知识图谱共用中栏宽度；其余工具视图独立记忆。"""
+    targets = PRIMARY_CATALOG_VIEWS if view in PRIMARY_CATALOG_VIEWS else (view,)
+    for target in targets:
+        widths[target] = value
 
 
 def storage_key(data_path) -> str:
@@ -44,6 +52,8 @@ def restore_workspace(data, state: dict, widths: dict) -> None:
     if isinstance(saved_widths, dict):
         for view, default in RESULTS_WIDTHS.items():
             widths[view] = _number(saved_widths.get(view), default, MIN_RESULTS_WIDTH, 800)
+        # 资料库 / Wiki / 知识图谱统一中栏宽度；恢复旧版偏好时以 files 为准。
+        set_results_width(widths, "files", widths["files"])
     state["navigation_width"] = _number(data.get("navigation_width"), state.get("navigation_width", 160), MIN_NAVIGATION_WIDTH, 380)
     state["results_width"] = widths["files"]
     saved = data.get("files")

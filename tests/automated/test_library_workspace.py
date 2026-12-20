@@ -237,13 +237,13 @@ def test_file_row_click_previews_and_double_click_opens_reader(knowledge_base):
     assert t("library.row_hint") in row._props.get("aria-label", "")
     assert "row-interaction" in row._props["aria-label"]
 
-    # 行内"打开阅读"按钮阻断单击冒泡，避免误触预览/阅读切换。
-    open_buttons = [element for element in row.descendants()
-                    if isinstance(element, ui.button)
-                    and element._props.get("aria-label") == t("library.open_reader")]
-    assert len(open_buttons) == 1
+    # 行内"更多操作"按钮阻断单击冒泡，避免误切当前阅读文档。
+    row_action_buttons = [element for element in row.descendants()
+                          if isinstance(element, ui.button)
+                          and element._props.get("aria-label") == t("workspace.more")]
+    assert len(row_action_buttons) == 1
     assert any(listener.type == "click.stop"
-               for listener in open_buttons[0]._event_listeners.values())
+               for listener in row_action_buttons[0]._event_listeners.values())
     container.delete()
 
     # 批量模式下回车仍可切换选中，但不触发"打开阅读"。

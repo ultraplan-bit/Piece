@@ -283,7 +283,10 @@ class WikiEditor:
                         ui.label(self.workbench.text("page_properties")).classes("workspace-section-label")
                         for name, options in (("kind", KINDS), ("status", STATUSES), ("aliases_text", None)):
                             self.controls.append(self.workbench.field(name, self.draft, options=options, multiline=name == "aliases_text"))
-                        self.controls.append(self.workbench.field("reason", self.reason))
+                        ui.separator().classes("my-1")
+                        reason_field = self.workbench.field("reason", self.reason)
+                        reason_field.props(f'placeholder="{self.workbench.text("reason_optional")}"').classes("editor-optional-field")
+                        self.controls.append(reason_field)
         self.root = root
         # 快捷键挂在编辑器根节点：只有焦点在编辑器内（含正文、字段、按钮）时才触发。
         root.on("keydown", self.save_shortcut, js_handler=SAVE_SHORTCUT_JS)

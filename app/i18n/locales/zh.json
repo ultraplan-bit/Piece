@@ -155,10 +155,15 @@
     "table_status": "状态",
     "table_date": "日期",
     "mode_reading": "正文",
-    "mode_cards": "卡片",
+    "mode_cards": "分段",
     "switch_mode": "切换阅读方式",
-    "row_hint": "单击预览，双击或回车打开阅读",
-    "compare_unavailable": "此文档没有可对照的原页。支持 PDF 及已转换为 PDF 的文档。"
+    "row_hint": "单击阅读，右键或点击行尾菜单管理文档",
+    "compare_unavailable": "此文档没有可对照的原页。支持 PDF 及已转换为 PDF 的文档。",
+    "outline": "大纲",
+    "outline_title": "文档大纲",
+    "outline_empty": "当前页暂无章节标题",
+    "references_badge": "被引用 {count}",
+    "references_tooltip": "查看引用此文档的 Wiki 或知识图谱"
   },
   "workspace": {
     "more": "更多操作",
@@ -234,8 +239,8 @@
     "edge_required": "至少选择一种边类型。",
     "graph_scope": "仅展示有界局部关联。位置与距离不代表语义相似度，连接数量不代表可信度；拖动只调整布局。",
     "overview_scope": "全局概览优先展示关联较多的实体，最多 400 个实体 / 1000 条关系；数据较大时可筛选，点选实体进入局部探索。",
-    "one_hop": "一跳",
-    "two_hops": "两跳",
+    "one_hop": "1 层关联",
+    "two_hops": "2 层关联",
     "predicate": "关系类型",
     "refresh": "刷新范围",
     "center": "以此为中心",
@@ -303,6 +308,7 @@
     "md_quote": "引用格式",
     "aliases_text": "别名（每行一个）",
     "reason": "修改原因",
+    "reason_optional": "修订说明（可选）",
     "target_search": "搜索已存在的目标对象",
     "target_limit": "最多列出 50 个候选；同名时请核对类型、摘要和 ID，必要时缩小搜索。",
     "choose_target": "请搜索并选择目标对象。",
@@ -503,7 +509,13 @@
     "reading_mode": "专注阅读 / 恢复布局",
     "locate": "在资料集中定位",
     "locate_title": "选择定位资料集",
-    "imported_at": "导入于 {date}"
+    "imported_at": "导入于 {date}",
+    "search_content_action": "在正文中搜「{query}」",
+    "search_content_btn": "正文检索",
+    "search_content_hint": "按全文与语义内容检索（非仅文件名）",
+    "embedding_not_ready": "尚未配置向量模型，导入后无法完成索引。",
+    "go_configure": "前往配置",
+    "empty_collection_drop_hint": "拖入文件到此资料集，或点击右上角 + 导入"
   },
   "import": {
     "folder_menu": "导入本机目录",
@@ -763,7 +775,8 @@
     "connection_disabled_hint": "同步已关闭，连接信息会保留；可先测试连接，再启用同步。",
     "saved_not_active": "已保存，等待应用到当前进程",
     "keep_draft_leave": "保留草稿并离开",
-    "draft_leave_hint": "未保存的修改可以保留在当前会话，回来后继续编辑。关闭应用前仍需保存。",
+    "save_and_leave": "保存并离开",
+    "draft_leave_hint": "未保存的修改可直接保存，或保留在当前会话稍后继续编辑。",
     "return_to": "返回{view}"
   },
   "settings_appearance": {
@@ -955,7 +968,11 @@
     "stage_queued": "排队中",
     "stage_parsing": "解析中",
     "stage_embedding": "生成向量",
-    "stage_uploading": "上传中"
+    "stage_uploading": "上传中",
+    "check_settings": "检查设置",
+    "check_embedding_settings": "检查向量模型设置",
+    "check_ocr_settings": "检查 PDF 解析设置",
+    "check_office_settings": "检查 Office 转换设置"
   },
   "cloud_sync": {
     "title": "云同步",
@@ -1045,7 +1062,9 @@
     "configure_client": "配置 {name}",
     "overview_services_heading": "本机 MCP 服务端点",
     "copy_url": "复制端点地址",
-    "url_copied": "端点地址已复制到剪贴板"
+    "url_copied": "端点地址已复制到剪贴板",
+    "mcp_vs_skill_hint": "提示：MCP 供 Claude / Cursor / VS Code 等客户端实时查库；命令行 Agent 也可使用左侧「Skill 导出」。",
+    "service_status_banner": "本机服务：{status}"
   },
   "skills": {
     "title": "Skill 导出",
@@ -1156,7 +1175,9 @@
     "run_shortcut": "Ctrl / ⌘ + Enter 运行",
     "running_status": "{stage} · 已用 {seconds} 秒",
     "stage_search": "正在检索",
-    "stage_read": "正在读取命中内容"
+    "stage_read": "正在读取命中内容",
+    "filters_toggle": "限定范围（可选）",
+    "filters_active_count": "限定范围（已设 {count} 项）"
   },
   "wiki": {
     "page_info": "页面信息",
@@ -1291,9 +1312,13 @@
   "command_palette": {
     "trigger": "快速跳转…",
     "open": "打开命令面板",
-    "placeholder": "搜索文档、切换工作区或执行命令…",
+    "placeholder": "搜文档、Wiki、设置项或执行命令…",
     "empty": "没有匹配的项目",
     "group_documents": "资料库文档",
+    "group_wiki": "Wiki 知识页",
+    "group_settings": "设置项",
+    "group_content_search": "全文与语义检索",
+    "search_content_entry": "在知识库正文中检索「{query}」",
     "group_workspaces": "工作区",
     "group_actions": "快捷操作",
     "action_new_file": "新建空白文档",
@@ -1306,5 +1331,26 @@
     "footer_nav": "上下选择",
     "footer_run": "确认执行",
     "footer_close": "关闭"
+  },
+  "onboarding": {
+    "title": "开始使用 Piece",
+    "subtitle": "本地资料沉淀、阅读与 AI 检索工作台",
+    "step_model_title": "1. 配置向量模型",
+    "step_model_ready": "已就绪 · {model}",
+    "step_model_missing": "请先填写向量模型 API Key，导入的文档才能建立检索索引",
+    "step_model_action": "去配置模型",
+    "step_ocr_hint": "扫描 PDF 可按需在设置中配置 OCR 解析",
+    "step_import_title": "2. 导入第一份资料",
+    "step_import_ready": "资料库已有 {count} 份文档，随时可继续拖入文件",
+    "step_import_missing": "支持 PDF、Markdown、Word、PPT、EPUB，直接拖入窗口即可",
+    "step_import_files": "选择文件",
+    "step_import_folder": "导入目录",
+    "step_import_zotero": "Zotero",
+    "step_ai_title": "3. 连接你的 AI 工具",
+    "step_ai_desc": "MCP 让 AI 客户端实时检索知识库；Skill 为命令行 Agent 提供操作规范",
+    "step_ai_mcp": "配置 MCP",
+    "step_ai_skill": "导出 Skill",
+    "ready_title": "选择一个文档开始阅读",
+    "ready_hint": "按 Ctrl+P 快速跳转文档、Wiki 或设置，或直接拖入文件导入"
   }
 }

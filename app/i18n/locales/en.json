@@ -155,10 +155,15 @@
     "table_status": "Status",
     "table_date": "Date",
     "mode_reading": "Text",
-    "mode_cards": "Cards",
+    "mode_cards": "Sections",
     "switch_mode": "Switch reading mode",
-    "row_hint": "Click to preview; double-click or press Enter to read",
-    "compare_unavailable": "No source pages available. Supported for PDFs and documents converted to PDF."
+    "row_hint": "Click to read; right-click or use row menu to manage",
+    "compare_unavailable": "No source pages available. Supported for PDFs and documents converted to PDF.",
+    "outline": "Outline",
+    "outline_title": "Document outline",
+    "outline_empty": "No headings on this page",
+    "references_badge": "{count} refs",
+    "references_tooltip": "View Wiki pages or graph nodes referencing this document"
   },
   "workspace": {
     "more": "More actions",
@@ -303,6 +308,7 @@
     "md_quote": "Quote",
     "aliases_text": "Aliases (one per line)",
     "reason": "Reason for change",
+    "reason_optional": "Revision note (optional)",
     "target_search": "Search existing target objects",
     "target_limit": "Up to 50 candidates. Check type, summary and ID for duplicate names; narrow the query if needed.",
     "choose_target": "Search and select a target object.",
@@ -503,7 +509,13 @@
     "reading_mode": "Focus reading / restore layout",
     "locate": "Locate in collection",
     "locate_title": "Choose a collection",
-    "imported_at": "Imported {date}"
+    "imported_at": "Imported {date}",
+    "search_content_action": "Search content for “{query}”",
+    "search_content_btn": "Search content",
+    "search_content_hint": "Search full text and semantic content (not just filenames)",
+    "embedding_not_ready": "Embedding model is not configured yet; imported files cannot be indexed.",
+    "go_configure": "Configure",
+    "empty_collection_drop_hint": "Drop files here or click + above to import"
   },
   "import": {
     "folder_menu": "Import local folder",
@@ -763,7 +775,8 @@
     "connection_disabled_hint": "Sync is disabled. Connection details are retained; you can test them before enabling sync.",
     "saved_not_active": "Saved; waiting to apply to the current process",
     "keep_draft_leave": "Keep draft and leave",
-    "draft_leave_hint": "Keep unsaved changes in this session and continue editing when you return. Save before closing the application.",
+    "save_and_leave": "Save & leave",
+    "draft_leave_hint": "Save your changes now, or keep them as a session draft to continue editing later.",
     "return_to": "Return to {view}"
   },
   "settings_appearance": {
@@ -955,7 +968,11 @@
     "stage_queued": "Queued",
     "stage_parsing": "Parsing",
     "stage_embedding": "Embedding",
-    "stage_uploading": "Uploading"
+    "stage_uploading": "Uploading",
+    "check_settings": "Check settings",
+    "check_embedding_settings": "Check embedding settings",
+    "check_ocr_settings": "Check PDF parser settings",
+    "check_office_settings": "Check Office settings"
   },
   "cloud_sync": {
     "title": "Cloud Sync",
@@ -1045,7 +1062,9 @@
     "configure_client": "Configure {name}",
     "overview_services_heading": "Local MCP service endpoints",
     "copy_url": "Copy endpoint URL",
-    "url_copied": "Endpoint URL copied to clipboard"
+    "url_copied": "Endpoint URL copied to clipboard",
+    "mcp_vs_skill_hint": "Tip: MCP connects live to Claude, Cursor, VS Code, etc.; CLI agents can also use Skill Export in the sidebar.",
+    "service_status_banner": "Local services: {status}"
   },
   "skills": {
     "title": "Skill Export",
@@ -1156,7 +1175,9 @@
     "run_shortcut": "Ctrl / ⌘ + Enter to run",
     "running_status": "{stage} · {seconds}s elapsed",
     "stage_search": "Searching",
-    "stage_read": "Reading matched content"
+    "stage_read": "Reading matched content",
+    "filters_toggle": "Scope filters (optional)",
+    "filters_active_count": "Scope filters ({count} active)"
   },
   "wiki": {
     "page_info": "Page info",
@@ -1291,9 +1312,13 @@
   "command_palette": {
     "trigger": "Quick jump…",
     "open": "Open command palette",
-    "placeholder": "Search documents, switch workspaces, or run commands…",
+    "placeholder": "Search documents, Wiki, settings, or commands…",
     "empty": "No matching items",
     "group_documents": "Library Documents",
+    "group_wiki": "Wiki Pages",
+    "group_settings": "Settings",
+    "group_content_search": "Full-text & Semantic Search",
+    "search_content_entry": "Search library content for “{query}”",
     "group_workspaces": "Workspaces",
     "group_actions": "Quick Actions",
     "action_new_file": "New blank document",
@@ -1306,5 +1331,26 @@
     "footer_nav": "Navigate",
     "footer_run": "Run",
     "footer_close": "Close"
+  },
+  "onboarding": {
+    "title": "Get started with Piece",
+    "subtitle": "Local document library, reading, and AI retrieval workbench",
+    "step_model_title": "1. Configure embedding model",
+    "step_model_ready": "Ready · {model}",
+    "step_model_missing": "Add an embedding API key so imported files can be indexed for search",
+    "step_model_action": "Configure model",
+    "step_ocr_hint": "Optional: configure OCR in Settings for scanned PDFs",
+    "step_import_title": "2. Import your first document",
+    "step_import_ready": "{count} document(s) in library; drag & drop files anytime",
+    "step_import_missing": "Supports PDF, Markdown, Word, PPT, EPUB — drag files right into the window",
+    "step_import_files": "Choose files",
+    "step_import_folder": "Import folder",
+    "step_import_zotero": "Zotero",
+    "step_ai_title": "3. Connect your AI tools",
+    "step_ai_desc": "MCP lets AI clients query your library live; Skills give CLI agents workflow instructions",
+    "step_ai_mcp": "Configure MCP",
+    "step_ai_skill": "Export Skills",
+    "ready_title": "Select a document to start reading",
+    "ready_hint": "Press Ctrl+P to jump to documents, Wiki, or Settings — or drag files here to import"
   }
 }

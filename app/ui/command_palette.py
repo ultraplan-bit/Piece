@@ -1,11 +1,15 @@
 """macOS Spotlight / Obsidian 风格的居中磨砂命令面板。"""
 
+import asyncio
 import inspect
+import logging
 from typing import Callable
 
-from nicegui import ui
+from nicegui import run, ui
 
 from app.i18n import t
+
+logger = logging.getLogger(__name__)
 
 
 _WORKSPACE_COMMANDS = (
@@ -16,10 +20,19 @@ _WORKSPACE_COMMANDS = (
     ("mcp_config", "settings_input_component", "mcp 配置 客户端 接入"),
     ("skills", "extension", "skill skills 导出 技能"),
     ("cloud_sync", "cloud_sync", "sync webdav 云同步 备份"),
-    ("recall_test", "manage_search", "recall search 召回 检索 测试"),
+    ("recall_test", "manage_search", "recall search 召回 检索 内容 搜索 测试"),
     ("logs", "description", "logs 日志 诊断"),
     ("settings", "settings", "settings preferences 设置 偏好"),
 )
+
+_EXT_ICONS = {
+    "PDF": "picture_as_pdf",
+    "MD": "article",
+    "DOCX": "description",
+    "PPTX": "slideshow",
+    "XLSX": "table_chart",
+    "EPUB": "menu_book",
+}
 
 
 def _match_terms(query: str, *fields: str) -> bool:
@@ -30,6 +43,38 @@ def _match_terms(query: str, *fields: str) -> bool:
     return all(term in haystack for term in terms)
 
 
+def _doc_entry(item: dict, open_file: Callable) -> dict:
+    filename = item.get("filename") or ""
+    fid = item["id"]
+    ext = filename.rsplit(".", 1)[-1].upper() if "." in filename else ""
+    return {
+        "icon": _EXT_ICONS.get(ext, "insert_drive_file"),
+        "title": filename,
+        "meta": ext,
+        "action": lambda f=fid: open_file(f),
+    }
+
+
+def _query_remote(query: str, *, include_wiki: bool) -> dict:
+    """在后台线程执行全库文件名与 Wiki 页面检索；库未就绪时静默降级。"""
+    files = []
+    wiki_pages = []
+    try:
+        from indexing.services import file_service
+        page = file_service.get_files_list_paginated(limit=8, offset=0, name=query)
+        files = page.get("files") or []
+    except Exception as exc:
+        logger.debug("命令面板全库文档检索跳过 (%s)", type(exc).__name__)
+    if include_wiki:
+        try:
+            from indexing.services import wiki_service
+            result = wiki_service.search_pages(query=query, limit=5, offset=0)
+            wiki_pages = result.get("pages") or []
+        except Exception as exc:
+            logger.debug("命令面板 Wiki 检索跳过 (%s)", type(exc).__name__)
+    return {"files": files, "wiki_pages": wiki_pages}
+
+
 def create_command_palette(
     *,
     state: dict,
@@ -38,9 +83,12 @@ def create_command_palette(
     file_handlers,
     toggle_navigation: Callable,
     set_theme: Callable,
+    open_wiki_page: Callable | None = None,
+    open_setting_field: Callable | None = None,
+    search_content: Callable | None = None,
 ):
     """创建挂载在当前页面根上的命令面板，返回打开函数。"""
-    query_state = {"value": ""}
+    query_state = {"value": "", "generation": 0, "remote_query": "", "remote_files": [], "remote_wiki": []}
 
     async def run_item(callback):
         dialog.close()
@@ -54,31 +102,38 @@ def create_command_palette(
         q = (query or "").strip()
         groups: list[tuple[str, list[dict]]] = []
 
-        # 资料库文档：有关键词时展示匹配项（最多 8 条），无关键词时展示最近 5 条
-        files = state.get("files_data") or []
+        # 资料库文档：有服务端全库结果优先合并，否则回退当前已加载页
         doc_items = []
+        seen_doc_ids = set()
         limit = 8 if q else 5
-        for item in files:
-            filename = item.get("filename") or ""
-            if _match_terms(q, filename):
-                fid = item["id"]
-                ext = filename.rsplit(".", 1)[-1].upper() if "." in filename else ""
-                icon = {
-                    "PDF": "picture_as_pdf",
-                    "MD": "article",
-                    "DOCX": "description",
-                    "PPTX": "slideshow",
-                    "XLSX": "table_chart",
-                    "EPUB": "menu_book",
-                }.get(ext, "insert_drive_file")
-                doc_items.append({
-                    "icon": icon,
-                    "title": filename,
-                    "meta": ext,
-                    "action": lambda f=fid: open_file(f),
+        if q and query_state["remote_query"] == q:
+            for item in query_state["remote_files"]:
+                if item["id"] not in seen_doc_ids:
+                    seen_doc_ids.add(item["id"])
+                    doc_items.append(_doc_entry(item, open_file))
+                    if len(doc_items) >= limit:
+                        break
+        if len(doc_items) < limit:
+            for item in state.get("files_data") or []:
+                filename = item.get("filename") or ""
+                if item["id"] not in seen_doc_ids and _match_terms(q, filename):
+                    seen_doc_ids.add(item["id"])
+                    doc_items.append(_doc_entry(item, open_file))
+                    if len(doc_items) >= limit:
+                        break
+
+        # Wiki 知识页（异步检索回填）
+        wiki_items = []
+        if q and open_wiki_page is not None and query_state["remote_query"] == q:
+            wiki_cb = open_wiki_page
+            for page in query_state["remote_wiki"][:5]:
+                pid = page["id"]
+                wiki_items.append({
+                    "icon": "article",
+                    "title": page.get("title") or t("wiki.untitled"),
+                    "meta": t("sidebar.wiki"),
+                    "action": lambda p=pid, fn=wiki_cb: fn(p),
                 })
-                if len(doc_items) >= limit:
-                    break
 
         # 工作区跳转
         ws_items = []
@@ -92,11 +147,28 @@ def create_command_palette(
                     "action": lambda v=key: switch_view(v),
                 })
 
+        # 设置项直达（仅在输入关键词时展示，避免空输入刷屏）
+        setting_items = []
+        if q and open_setting_field is not None:
+            setting_cb = open_setting_field
+            try:
+                from app.ui.views.settings_view import search_settings
+                for match in search_settings(q)[:5]:
+                    group_key, field_key = match["group"], match["key"]
+                    setting_items.append({
+                        "icon": "tune",
+                        "title": match["label"],
+                        "meta": match["category"],
+                        "action": lambda g=group_key, f=field_key, fn=setting_cb: fn(g, f),
+                    })
+            except Exception as exc:
+                logger.debug("命令面板设置检索跳过 (%s)", type(exc).__name__)
+
         # 快捷操作
         action_specs = (
             ("add", t("command_palette.action_new_file"), "new file document 新建 文档",
              lambda: file_handlers.handle_create_file()),
-            ("edit_note", t("command_palette.action_new_card"), "new card note 新建 卡片",
+            ("edit_note", t("command_palette.action_new_card"), "new card note 新建 卡片 笔记",
              lambda: file_handlers.handle_create_card()),
             ("file_upload", t("command_palette.action_upload"), "upload import 导入 上传 文件",
              lambda: file_handlers.open_file_picker()),
@@ -119,13 +191,30 @@ def create_command_palette(
                     "action": callback,
                 })
 
+        # 全文与语义内容检索入口（输入任意关键词时总提供）
+        content_items = []
+        if q and search_content is not None:
+            content_cb = search_content
+            content_items.append({
+                "icon": "manage_search",
+                "title": t("command_palette.search_content_entry", query=q),
+                "meta": t("files.search_content_btn"),
+                "action": lambda text=q, fn=content_cb: fn(text),
+            })
+
         if q:
             if doc_items:
                 groups.append((t("command_palette.group_documents"), doc_items))
+            if wiki_items:
+                groups.append((t("command_palette.group_wiki"), wiki_items))
             if ws_items:
                 groups.append((t("command_palette.group_workspaces"), ws_items))
+            if setting_items:
+                groups.append((t("command_palette.group_settings"), setting_items))
             if action_items:
                 groups.append((t("command_palette.group_actions"), action_items))
+            if content_items:
+                groups.append((t("command_palette.group_content_search"), content_items))
         else:
             if ws_items:
                 groups.append((t("command_palette.group_workspaces"), ws_items[:6]))
@@ -135,13 +224,35 @@ def create_command_palette(
                 groups.append((t("command_palette.group_actions"), action_items))
         return groups
 
+    async def on_query_change(event):
+        q = (event.value or "").strip()
+        query_state["value"] = event.value or ""
+        query_state["generation"] += 1
+        generation = query_state["generation"]
+        results_list.refresh()
+        if not q:
+            query_state["remote_query"] = ""
+            query_state["remote_files"] = []
+            query_state["remote_wiki"] = []
+            return
+        await asyncio.sleep(0.12)
+        if generation != query_state["generation"] or not dialog.value:
+            return
+        remote = await run.io_bound(_query_remote, q, include_wiki=open_wiki_page is not None)
+        if generation != query_state["generation"] or not dialog.value:
+            return
+        query_state["remote_query"] = q
+        query_state["remote_files"] = remote["files"]
+        query_state["remote_wiki"] = remote["wiki_pages"]
+        results_list.refresh()
+
     with ui.dialog().classes("command-palette-dialog") as dialog:
         with ui.card().classes("command-palette-card theme-card gap-0"):
             with ui.row().classes("command-palette-input-row w-full items-center gap-2 flex-nowrap"):
                 ui.icon("search", size="18px").classes("theme-text-muted shrink-0").props("aria-hidden=true")
                 search_input = ui.input(
                     placeholder=t("command_palette.placeholder"),
-                    on_change=lambda e: (query_state.update(value=e.value or ""), results_list.refresh()),
+                    on_change=on_query_change,
                 ).props(
                     f'borderless dense autofocus autocomplete=off aria-label="{t("command_palette.placeholder")}"'
                 ).classes("command-palette-input flex-1 min-w-0")
@@ -212,6 +323,10 @@ def create_command_palette(
 
     def open_palette():
         query_state["value"] = ""
+        query_state["generation"] += 1
+        query_state["remote_query"] = ""
+        query_state["remote_files"] = []
+        query_state["remote_wiki"] = []
         search_input.value = ""
         results_list.refresh()
         dialog.open()

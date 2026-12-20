@@ -1123,6 +1123,8 @@ class FileHandlers:
         self.state["chunk_scroll"] = target_scroll
         if self.ui_refs.get("chunk_inspector"):
             self.ui_refs["chunk_inspector"].refresh()
+        if self.ui_refs.get("chunk_toolbar_buttons"):
+            self.ui_refs["chunk_toolbar_buttons"].refresh()
         scroll = self.ui_refs.get("chunk_scroll")
         if chunk_id is None and target_scroll and scroll is not None and not scroll.is_deleted:
             scroll.scroll_to(pixels=target_scroll)
@@ -1130,6 +1132,51 @@ class FileHandlers:
         # 7. 展开着的对比栏跟到新文件（不是 PDF 则由该方法收起）
         if self.chunk_handlers:
             await self.chunk_handlers.sync_source_page()
+
+        # 8. 后台查询该文档的 Wiki / 图谱引用计数，不阻塞正文阅读。
+        asyncio.create_task(self._refresh_file_ref_counts(file_id, revision))
+
+    async def _refresh_file_ref_counts(self, file_id: int, revision: int):
+        """异步统计当前文档在 Wiki 与默认图谱中的引用数量。"""
+        def query_counts():
+            wiki_total = 0
+            graph_total = 0
+            library_id = None
+            try:
+                from indexing.services import wiki_service
+                info = wiki_service.list_pages(limit=1)
+                library_id = info.get("library_id")
+                if library_id:
+                    refs = wiki_service.references(source_library_id=library_id, source_file_id=file_id, limit=1, offset=0)
+                    wiki_total = int(refs.get("total", 0))
+            except Exception:
+                pass
+            try:
+                from indexing.services import knowledge_service
+                info = knowledge_service.list_objects(limit=1)
+                lib_id = info.get("library_id") or library_id
+                if lib_id:
+                    refs = knowledge_service.references(
+                        source_library_id=lib_id, source_file_id=file_id,
+                        limit=1, offset=0, graph_id=info.get("graph_id"),
+                    )
+                    graph_total = int(refs.get("total", 0))
+            except Exception:
+                pass
+            return {"wiki": wiki_total, "graph": graph_total}
+
+        try:
+            counts = await run_sync(query_counts)
+        except Exception:
+            return
+        if self.state.get("selected_file_id") != file_id or revision != self._chunk_revision:
+            return
+        store = self.state.setdefault("file_ref_counts", {})
+        if store.get(file_id) == counts:
+            return
+        store[file_id] = counts
+        if self.ui_refs.get("chunk_toolbar_buttons"):
+            self.ui_refs["chunk_toolbar_buttons"].refresh()
 
     def set_upload_input(self, upload_input):
         """每批使用新组件身份，旧传输的迟到回调不能影响后续导入。"""

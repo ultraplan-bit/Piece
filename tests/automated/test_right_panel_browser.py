@@ -68,18 +68,18 @@ def test_right_panel_layout(gui_service):
                     if view == "日志":
                         assert layout["middle"] == 0 and layout["right"] == layout["full"], (view, width, layout)
                     else:
-                        expected_width = {FILES: 320, "Wiki": 260, "知识图谱": 260, "设置": 220, "召回测试": 300}.get(view, 240)
+                        expected_width = {FILES: 320, "Wiki": 320, "知识图谱": 320, "设置": 220, "召回测试": 300}.get(view, 240)
                         assert abs(layout["middle"] - expected_width) <= 1, (view, width, layout)
                         assert abs(layout["middle"] - layout["middleContent"]) <= 1, (view, width, layout)
                     assert abs(layout["right"] - layout["rightContent"]) <= 1, (view, width, layout)
                     assert abs(layout["height"] - layout["contentHeight"]) <= 1, (view, width, layout)
                     page.screenshot(path=str(service["path"] / f"layout-{width}-{view}.png"))
-            # 像素初始宽度不影响拖动；切换工作区后恢复用户调整的宽度。
+            # 像素初始宽度不影响拖动；资料库 / Wiki / 知识图谱共享中栏宽度，其余工具视图独立记忆。
             page.locator(".workspace-primary").get_by_role("button", name="Wiki", exact=True).click()
             expect(header.locator(".app-view-title")).to_have_text("Wiki")
             splitter = page.locator(".workspace-splitter").last
             before = splitter.locator(":scope > .q-splitter__before")
-            expect(before).to_have_css("width", "260px")
+            expect(before).to_have_css("width", "320px")
             separator = splitter.locator(":scope > .q-splitter__separator").bounding_box()
             assert separator is not None
             x, y = separator["x"] + separator["width"] / 2, separator["y"] + separator["height"] / 2
@@ -90,21 +90,27 @@ def test_right_panel_layout(gui_service):
             page.wait_for_function("""() => {
                 const pane = [...document.querySelectorAll('.workspace-splitter')].at(-1)
                     .querySelector(':scope > .q-splitter__before');
-                return Math.abs(pane.clientWidth - 320) <= 1;
+                return Math.abs(pane.clientWidth - 380) <= 1;
             }""")
             page.locator(".workspace-primary").get_by_role("button", name="知识图谱", exact=True).click()
             expect(header.locator(".app-view-title")).to_have_text("知识图谱")
-            expect(before).to_have_css("width", "260px")
+            expect(before).to_have_css("width", "380px")
+            page.locator(".workspace-primary").get_by_role("button", name=FILES, exact=True).click()
+            expect(header.locator(".app-view-title")).to_have_text(FILES)
+            expect(before).to_have_css("width", "380px")
+            header.get_by_role("button", name="设置", exact=True).click()
+            expect(header.locator(".app-view-title")).to_have_text("设置")
+            expect(before).to_have_css("width", "220px")
             page.locator(".workspace-primary").get_by_role("button", name="Wiki", exact=True).click()
             expect(header.locator(".app-view-title")).to_have_text("Wiki")
-            expect(before).to_have_css("width", "320px")
+            expect(before).to_have_css("width", "380px")
             page.set_viewport_size({"width": 1920, "height": 900})
-            expect(before).to_have_css("width", "320px")
+            expect(before).to_have_css("width", "380px")
             # 目录按钮只把焦点移回浏览区；阅读与切换工作区都不会收起目录。
             for view, other, width, other_width in (
-                ("Wiki", "知识图谱", 320, 260),
-                ("知识图谱", FILES, 260, 320),
-                (FILES, "Wiki", 320, 320),
+                ("Wiki", "知识图谱", 380, 380),
+                ("知识图谱", FILES, 380, 380),
+                (FILES, "Wiki", 380, 380),
             ):
                 page.locator(".workspace-primary").get_by_role("button", name=view, exact=True).click()
                 expect(header.locator(".app-view-title")).to_have_text(view)
@@ -128,14 +134,21 @@ def test_right_panel_layout(gui_service):
                 page.locator(".workspace-primary").get_by_role("button", name=view, exact=True).click()
                 expect(header.locator(".app-view-title")).to_have_text(view)
                 expect(before).to_have_css("width", f"{width}px")
-            # 重载页面也保留用户调过的目录宽度，而不是退回默认值或收起。
-            page.wait_for_function("""() => Object.keys(localStorage).some(key =>
-                key.startsWith('piece.workspace.v1.') && JSON.parse(localStorage[key]).widths.wiki === 320)""")
+            # 重载页面也保留用户调过的共享目录宽度，而不是退回默认值或收起。
+            page.wait_for_function("""() => Object.keys(localStorage).some(key => {
+                if (!key.startsWith('piece.workspace.v1.')) return false;
+                const w = JSON.parse(localStorage[key]).widths;
+                return w.files === 380 && w.wiki === 380 && w.graph === 380;
+            })""")
             page.reload()
             expect(page.locator(".library-catalog")).to_be_visible(timeout=30000)
+            expect(page.locator(".results-splitter > .q-splitter__before")).to_have_css("width", "380px")
             page.locator(".workspace-primary").get_by_role("button", name="Wiki", exact=True).click()
             expect(header.locator(".app-view-title")).to_have_text("Wiki")
-            expect(page.locator(".results-splitter > .q-splitter__before")).to_have_css("width", "320px")
+            expect(page.locator(".results-splitter > .q-splitter__before")).to_have_css("width", "380px")
+            page.locator(".workspace-primary").get_by_role("button", name="知识图谱", exact=True).click()
+            expect(header.locator(".app-view-title")).to_have_text("知识图谱")
+            expect(page.locator(".results-splitter > .q-splitter__before")).to_have_css("width", "380px")
             assert not errors, errors
         finally:
             page.screenshot(path=str(service["path"] / "right-final.png"))

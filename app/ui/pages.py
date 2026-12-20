@@ -12,7 +12,8 @@ from app.ui.command_palette import create_command_palette
 from app.ui.components import confirm_dialog, workspace_controls
 from app.ui.file_drop import render_workspace_upload
 from app.ui.workspace_state import (
-    RESULTS_WIDTHS, MIN_RESULTS_WIDTH, MIN_NAVIGATION_WIDTH, restore_workspace, storage_key, workspace_snapshot,
+    RESULTS_WIDTHS, MIN_RESULTS_WIDTH, MIN_NAVIGATION_WIDTH, restore_workspace, set_results_width, storage_key,
+    workspace_snapshot,
 )
 from app.ui.views.knowledge_common import local_source
 from indexing.settings import get_settings
@@ -53,7 +54,7 @@ def register_pages(port: int = 8689):
             "results_width": RESULTS_WIDTHS["files"], "file_reading_mode": "reading", "library_view": "reading",
             "file_info_open": False, "workspace_ready": False,
         }
-        # 目录始终展开，各工作区独立记忆宽度。
+        # 目录始终展开，资料库 / Wiki / 知识图谱共用中栏宽度，其余工作区独立记忆。
         widths = RESULTS_WIDTHS.copy()
         preferences_ready = False
         last_preferences = None
@@ -101,18 +102,38 @@ def register_pages(port: int = 8689):
                 if dialog is not None and not dialog.is_deleted and dialog.value:
                     return
 
-                with ui.dialog() as dialog, ui.card().classes("w-[480px] max-w-full theme-card"):
+                with ui.dialog() as dialog, ui.card().classes("w-[520px] max-w-full theme-card"):
                     ui.label(t("settings.discard_title")).classes("text-lg font-medium")
                     ui.label(t("settings.draft_leave_hint")).classes("text-sm theme-text-secondary")
+                    active_group = settings_handlers.active_group
+                    can_quick_save = (
+                        settings_handlers.can_save
+                        and settings_handlers.dirty_groups == (active_group,)
+                        and active_group not in ("mcp", "zotero", "storage")
+                    )
+
                     async def leave(keep):
                         if not keep:
                             settings_handlers.init_settings_form()
                         dialog.close()
                         await switch_view(view, keep_settings_draft=True)
-                    with ui.row().classes("w-full justify-end gap-2"):
+
+                    async def save_and_leave():
+                        dialog.close()
+                        ok = await settings_handlers.save_group_async(active_group)
+                        if ok:
+                            await switch_view(view, keep_settings_draft=True)
+
+                    with ui.row().classes("w-full justify-end gap-2 flex-wrap"):
                         ui.button(t("settings.keep_editing"), on_click=dialog.close).props("flat no-caps")
                         ui.button(t("settings.discard"), on_click=lambda: leave(False)).props("flat no-caps")
-                        ui.button(t("settings.keep_draft_leave"), on_click=lambda: leave(True)).props("unelevated no-caps data-settings-keep-draft")
+                        ui.button(t("settings.keep_draft_leave"), on_click=lambda: leave(True)).props(
+                            ("flat" if can_quick_save else "unelevated") + " no-caps data-settings-keep-draft"
+                        )
+                        if can_quick_save:
+                            ui.button(t("settings.save_and_leave"), on_click=save_and_leave).props(
+                                "unelevated no-caps color=primary data-settings-save-leave"
+                            )
                 ui_refs["settings_exit_dialog"] = dialog
                 dialog.on("hide", dialog.delete)
                 dialog.open()
@@ -243,7 +264,7 @@ def register_pages(port: int = 8689):
                                     remove="navigation-collapsed" if not collapsed else "")
             elif value > 0:
                 state[key] = value
-                widths[current_view["value"]] = value
+                set_results_width(widths, current_view["value"], value)
 
         def toggle_navigation():
             state["navigation_hidden"] = navigation_splitter.value >= MIN_NAVIGATION_WIDTH
@@ -324,6 +345,24 @@ def register_pages(port: int = 8689):
             else:
                 apply_theme(dark_mode, get_settings().appearance.theme)
 
+        async def open_wiki_page(page_id: str):
+            await switch_view("wiki")
+            if current_view["value"] == "wiki":
+                await wiki.select("page", page_id)
+
+        async def open_setting_field(group: str, field_key: str):
+            settings_handlers.focus_field = field_key
+            await open_settings(group)
+
+        async def search_content(query: str = ""):
+            from app.ui.views.recall_test_view import trigger_recall_search
+            text = (query or "").strip()
+            if text:
+                recall_state["query"] = text
+            await switch_view("recall_test")
+            if current_view["value"] == "recall_test" and text:
+                await trigger_recall_search(recall_state, ui_refs, text)
+
         open_command_palette = create_command_palette(
             state=state,
             switch_view=switch_view,
@@ -331,6 +370,9 @@ def register_pages(port: int = 8689):
             file_handlers=file_handlers,
             toggle_navigation=toggle_navigation,
             set_theme=quick_set_theme,
+            open_wiki_page=open_wiki_page,
+            open_setting_field=open_setting_field,
+            search_content=search_content,
         )
 
         ui_refs.update(toggle_navigation=toggle_navigation, focus_catalog=focus_catalog,
@@ -339,9 +381,11 @@ def register_pages(port: int = 8689):
                        open_reader=open_reader, open_library=open_library,
                        open_recall_result=open_recall_result,
                        open_recall_test=lambda: switch_view("recall_test"),
+                       search_content=search_content,
                        return_to_tool=return_from_settings,
                        open_settings=open_settings, open_webdav_settings=lambda: open_settings("webdav"),
                        open_mcp_config=lambda: switch_view("mcp_config"),
+                       open_skills=lambda: switch_view("skills"),
                        open_zotero=lambda: switch_view("zotero"), open_zotero_item=open_zotero_item,
                        open_cloud_sync=lambda: switch_view("cloud_sync"),
                        refresh_settings=lambda: (right_column.refresh(), sidebar_nav.refresh()),

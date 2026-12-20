@@ -34,10 +34,83 @@ def test_command_palette_constructs_and_opens():
             })(),
             toggle_navigation=lambda: called.append(("nav",)),
             set_theme=lambda theme: called.append(("theme", theme)),
+            open_wiki_page=lambda pid: called.append(("wiki", pid)),
+            open_setting_field=lambda g, f: called.append(("setting", g, f)),
+            search_content=lambda q: called.append(("content", q)),
         )
         assert callable(open_palette)
         assert any("command-palette-card" in el.classes for el in container.descendants())
     container.delete()
+
+
+def test_infer_error_setting_group_and_embedding_readiness(monkeypatch):
+    from types import SimpleNamespace
+    from app.ui.components import infer_error_setting_group, is_embedding_ready
+
+    assert infer_error_setting_group("401 Unauthorized: invalid api_key for embedding") == "embedding"
+    assert infer_error_setting_group("MinerU layout-parsing timeout") == "ocr"
+    assert infer_error_setting_group("LibreOffice soffice not found") == "office"
+    assert infer_error_setting_group("random unknown failure") is None
+
+    monkeypatch.setattr(
+        "indexing.settings.get_settings",
+        lambda: SimpleNamespace(embedding=SimpleNamespace(base_url="https://api.siliconflow.cn/v1", api_key="", model="BAAI/bge-m3")),
+    )
+    assert is_embedding_ready() == (False, "BAAI/bge-m3")
+
+    monkeypatch.setattr(
+        "indexing.settings.get_settings",
+        lambda: SimpleNamespace(embedding=SimpleNamespace(base_url="http://127.0.0.1:11434/v1", api_key="", model="bge-m3")),
+    )
+    assert is_embedding_ready() == (True, "bge-m3")
+
+
+def test_onboarding_and_reader_outline_and_refs_render(knowledge_base, monkeypatch):
+    from types import SimpleNamespace
+    from app.ui.handlers.chunk_handlers import ChunkHandlers
+    from app.ui.handlers.file_handlers import FileHandlers
+    from app.ui.views.files_view import render_files_right
+
+    monkeypatch.setattr(
+        "indexing.settings.get_settings",
+        lambda: SimpleNamespace(embedding=SimpleNamespace(base_url="https://api.siliconflow.cn/v1", api_key="", model="BAAI/bge-m3")),
+    )
+    state = {
+        "selected_file_id": None, "search_keyword": "", "files_data": [], "file_total": 0,
+        "filtered_files": [], "chunks_data": [], "chunk_page": 1, "chunk_page_size": 50,
+        "source_pane_open": False, "source_page": None, "file_reading_mode": "reading",
+    }
+    refs = {
+        "open_settings": lambda _g: None,
+        "open_mcp_config": lambda: None,
+        "open_skills": lambda: None,
+        "wiki_references": lambda _fid: None,
+        "graph_references": lambda _fid: None,
+        "return_knowledge": lambda: None,
+    }
+    fh = FileHandlers(state, refs)
+    ch = ChunkHandlers(state, refs, lambda: None)
+    with ui.column() as empty_container:
+        render_files_right(state, refs, ch, fh)
+        assert any("onboarding-panel" in el.classes for el in empty_container.descendants())
+    empty_container.delete()
+
+    state.update(
+        selected_file_id=1,
+        files_data=[{"id": 1, "filename": "paper.pdf", "status": "completed"}],
+        chunks_data=[{"id": 10, "doc_title": "1. 引言", "chunk_text": "正文内容", "heading_path": "第一章 > 1. 引言"}],
+        total_chunks=1,
+        file_ref_counts={1: {"wiki": 2, "graph": 1}},
+        knowledge_return=True,
+        knowledge_return_view="wiki",
+    )
+    with ui.column() as reader_container:
+        render_files_right(state, refs, ch, fh)
+        buttons = [el for el in reader_container.descendants() if isinstance(el, ui.button)]
+        assert any(b._props.get("aria-label") == t("library.outline") for b in buttons)
+        assert any("reader-ref-badge" in b.classes for b in buttons)
+        assert any("reader-return-btn" in b.classes and b.text == t("wiki.return") for b in buttons)
+    reader_container.delete()
 
 
 def test_command_palette_and_reader_toolbar_in_browser(request):
@@ -120,10 +193,15 @@ def test_command_palette_and_reader_toolbar_in_browser(request):
             palette_input.fill(t("command_palette.action_theme_dark"))
             expect(palette.locator('[data-cp-item="true"]').first).to_contain_text(t("command_palette.action_theme_dark"))
             palette_input.press("Enter")
+            expect(palette).not_to_be_visible()
             page.wait_for_function("() => document.body.classList.contains('body--dark')")
 
             page.keyboard.press("Control+p")
             expect(palette).to_be_visible()
+            palette_input = palette.locator("input")
+            palette_input.fill("端口")
+            expect(palette.get_by_text(t("command_palette.group_settings"), exact=True)).to_be_visible()
+            expect(palette.get_by_text(t("command_palette.group_content_search"), exact=True)).to_be_visible()
             page.screenshot(path=str(service["path"] / "command-palette-dark.png"))
             page.keyboard.press("Escape")
             expect(palette).not_to_be_visible()

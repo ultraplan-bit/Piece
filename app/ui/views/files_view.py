@@ -14,12 +14,15 @@ from nicegui import ui
 
 from app.i18n import t
 from app.ui.components import (
+    ERROR_SETTING_TOOLTIPS,
     status_badge,
     chunk_card,
     chunk_markdown,
     collection_labels,
     collection_path_label,
     help_hint,
+    infer_error_setting_group,
+    is_embedding_ready,
     workspace_controls,
     CATALOG_KEY_HANDLER,
 )
@@ -325,6 +328,23 @@ def render_files_middle(
         ui_refs["upload_banner"] = upload_banner
         upload_banner()
 
+        @ui.refreshable
+        def embedding_banner():
+            ready, _ = is_embedding_ready()
+            if ready or not ui_refs.get("open_settings"):
+                return
+            with ui.row().classes("w-full items-center gap-2 px-3 py-1.5 library-readiness-banner flex-nowrap"):
+                ui.icon("info_outline", size="15px").classes("theme-text-accent shrink-0").props("aria-hidden=true")
+                ui.label(t("files.embedding_not_ready")).classes("text-xs theme-text-secondary flex-1 min-w-0")
+                ui.button(
+                    t("files.go_configure"),
+                    color=None,
+                    on_click=lambda: ui_refs["open_settings"]("embedding"),
+                ).props("flat dense no-caps size=sm").classes("theme-text-accent shrink-0")
+
+        ui_refs["embedding_banner"] = embedding_banner
+        embedding_banner()
+
         # 搜索 + 排序（debounce：避免每次按键都重建整个文件列表）
         @ui.refreshable
         def list_toolbar():
@@ -343,6 +363,14 @@ def render_files_middle(
                     }
                 }""")
                 ui_refs["file_search"] = search
+                if search_content := ui_refs.get("search_content"):
+                    ui.button(
+                        icon="manage_search",
+                        color=None,
+                        on_click=lambda _=None, cb=search_content: cb(state.get("search_keyword", "")),
+                    ).props(
+                        f'flat dense round size=sm aria-label="{t("files.search_content_btn")}"'
+                    ).classes("shrink-0 theme-text-muted").tooltip(t("files.search_content_hint"))
                 with ui.button(icon="sort", color=None).props(f'flat dense round size=sm aria-label="{t("files.sort")}"').classes(
                     "shrink-0 theme-text-muted"
                 ).tooltip(t("files.sort")):
@@ -464,25 +492,28 @@ def render_files_middle(
             if not batch_mode:
                 row.on("dblclick", in_catalog(lambda _, fid=file_id: file_handlers.open_reader(fid)),
                         js_handler=_ROW_DBLCLICK_HANDLER)
+            def _file_menu_items(fid=file_id, has_orig=bool(f.get("original_file_path")), current_scope=scope):
+                export_items([fid], has_original=has_orig)
+                ui.separator()
+                ui.menu_item(t("collections.add_title"), in_catalog(lambda f_id=fid: file_handlers.handle_add_file_collections(f_id))).props("role=menuitem")
+                if current_scope is not None:
+                    ui.menu_item(t("collections.remove_here"), in_catalog(
+                        lambda f_id=fid, c_id=current_scope: file_handlers.remove_from_collection(f_id, c_id))).props("role=menuitem")
+                ui.menu_item(t("files.locate"), in_catalog(
+                    lambda f_id=fid: file_handlers.handle_locate_file(f_id))).props("role=menuitem")
+                ui.menu_item(t("collections.assign_title"), in_catalog(
+                    lambda f_id=fid: file_handlers.handle_edit_file_collections(f_id))).props("role=menuitem")
+                ui.menu_item(t("properties.dialog_title"), in_catalog(
+                    lambda f_id=fid: file_handlers.handle_edit_properties(f_id))).props("role=menuitem")
+                ui.separator()
+                ui.menu_item(t("files.delete_confirm_title"), in_catalog(
+                    lambda f_id=fid: file_handlers.confirm_delete_file(f_id))).props("role=menuitem").classes("theme-danger")
+
             with row:
                 # 文件导出和管理都从目录操作，不必先打开阅读。
                 if not batch_mode:
                     with ui.context_menu():
-                        export_items([file_id], has_original=bool(f.get("original_file_path")))
-                        ui.separator()
-                        ui.menu_item(t("collections.add_title"), in_catalog(lambda fid=file_id: file_handlers.handle_add_file_collections(fid))).props("role=menuitem")
-                        if scope is not None:
-                            ui.menu_item(t("collections.remove_here"), in_catalog(
-                                lambda fid=file_id, cid=scope: file_handlers.remove_from_collection(fid, cid))).props("role=menuitem")
-                        ui.menu_item(t("files.locate"), in_catalog(
-                            lambda fid=file_id: file_handlers.handle_locate_file(fid))).props("role=menuitem")
-                        ui.menu_item(t("collections.assign_title"), in_catalog(
-                            lambda fid=file_id: file_handlers.handle_edit_file_collections(fid))).props("role=menuitem")
-                        ui.menu_item(t("properties.dialog_title"), in_catalog(
-                            lambda fid=file_id: file_handlers.handle_edit_properties(fid))).props("role=menuitem")
-                        ui.separator()
-                        ui.menu_item(t("files.delete_confirm_title"), in_catalog(
-                            lambda fid=file_id: file_handlers.confirm_delete_file(fid))).props("role=menuitem").classes("theme-danger")
+                        _file_menu_items()
 
                 with ui.element("div").classes("library-grid" + (" library-grid-batch" if batch_mode else "")):
                     if batch_mode:
@@ -519,12 +550,15 @@ def render_files_middle(
                             t("files.imported_at", date=f["created_at"][:16]) if f.get("created_at") else ""
                         )
                     if not batch_mode:
-                        # 行尾操作随悬停/焦点出现；Enter 始终可直接打开阅读。
-                        ui.button(icon="menu_book", color=None).props(
-                            f'flat dense round size=sm tabindex=-1 aria-label="{t("library.open_reader")}"'
+                        # 行尾更多操作随悬停/焦点出现；阻断单击冒泡避免误切当前阅读文档。
+                        row_menu_btn = ui.button(icon="more_horiz", color=None).props(
+                            f'flat dense round size=sm tabindex=-1 aria-label="{t("workspace.more")}"'
                         ).classes("theme-text-muted justify-self-end library-row-action").tooltip(
-                            t("library.open_reader")
-                        ).on("click.stop", in_catalog(lambda _, fid=file_id: file_handlers.open_reader(fid)))
+                            t("workspace.more")
+                        )
+                        row_menu_btn.on("click.stop", lambda: None)
+                        with row_menu_btn, ui.menu().props("auto-close"):
+                            _file_menu_items()
 
                 # 任务反馈放整行：进度条需要横向空间，不塞进标题列
                 if not batch_mode and task_progress and task_progress["status"] in ("pending", "processing"):
@@ -547,6 +581,15 @@ def render_files_middle(
                         latest_task.get("error_message") or t("task.failed"))
                     with ui.row().classes("w-full items-center gap-1 flex-nowrap mt-1"):
                         ui.label(message).classes("text-xs text-red-400 truncate flex-1").tooltip(message)
+                        if latest_task["status"] == "failed" and ui_refs.get("open_settings"):
+                            setting_group = infer_error_setting_group(latest_task.get("error_message"))
+                            if setting_group:
+                                tip = t(ERROR_SETTING_TOOLTIPS.get(setting_group, "task.check_settings"))
+                                ui.button(icon="tune", color=None).props(
+                                    f'flat dense round size=xs aria-label="{tip}"'
+                                ).classes("theme-text-accent").tooltip(tip).on(
+                                    "click.stop", lambda _, grp=setting_group: ui_refs["open_settings"](grp)
+                                )
                         ui.button(icon="refresh").props(
                             f'flat dense round size=xs aria-label="{t("task.retry")}"'
                         ).on("click.stop", lambda _, tid=latest_task["id"]:
@@ -628,6 +671,8 @@ def render_files_middle(
                     if scope is None:
                         ui.label(t("files.drop_choose")).classes("text-xs theme-text-muted")
                         ui.button(t("files.upload"), on_click=file_handlers.open_file_picker).props("flat dense no-caps size=sm")
+                    else:
+                        ui.label(t("files.empty_collection_drop_hint")).classes("text-xs theme-text-muted pb-1")
                 size = state.get("file_page_size", 50)
                 pages = max(1, (page["total"] + size - 1) // size)
                 if pages > 1:
@@ -679,7 +724,15 @@ def render_files_middle(
                         ui.icon("folder_open", size="md").classes("theme-text-muted")
                         if state["search_keyword"]:
                             ui.label(t("files.not_found")).classes("text-xs theme-text-muted")
-                            ui.button(t("files.clear_search"), on_click=file_handlers.clear_search).props("flat dense no-caps size=sm")
+                            with ui.row().classes("items-center gap-2"):
+                                ui.button(t("files.clear_search"), on_click=file_handlers.clear_search).props("flat dense no-caps size=sm")
+                                if search_content := ui_refs.get("search_content"):
+                                    kw = state["search_keyword"]
+                                    ui.button(
+                                        t("files.search_content_action", query=kw[:20]),
+                                        icon="manage_search",
+                                        on_click=lambda _=None, q=kw, cb=search_content: cb(q),
+                                    ).props("flat dense no-caps size=sm").classes("theme-text-accent")
                         else:
                             ui.label(t("files.empty")).classes("text-xs theme-text-muted")
                             ui.label(t("files.drop_choose")).classes("text-xs theme-text-muted text-center")
@@ -848,7 +901,62 @@ def render_files_right(
                     ).tooltip(t("chunks.batch_cancel"))
                 return
             selected_file = next((f for f in state.get("files_data", []) if f["id"] == state.get("selected_file_id")), None)
+            ref_counts = state.get("file_ref_counts", {}).get(state.get("selected_file_id")) or {}
+            wiki_refs = int(ref_counts.get("wiki", 0))
+            graph_refs = int(ref_counts.get("graph", 0))
+            total_refs = wiki_refs + graph_refs
             with ui.row().classes("items-center gap-0 flex-nowrap"):
+                if selected_file is not None and total_refs > 0:
+                    with ui.button(
+                        t("library.references_badge", count=total_refs),
+                        icon="link",
+                        color=None,
+                    ).props(
+                        f'flat dense no-caps size=sm aria-label="{t("library.references_tooltip")}"'
+                    ).classes("theme-text-accent reader-ref-badge").tooltip(t("library.references_tooltip")):
+                        with ui.menu().props("auto-close"):
+                            if wiki_refs and ui_refs.get("wiki_references"):
+                                ui.menu_item(
+                                    f'{t("knowledge.references_wiki")} ({wiki_refs})',
+                                    on_click=lambda fid=selected_file["id"]: ui_refs["wiki_references"](fid),
+                                )
+                            if graph_refs and ui_refs.get("graph_references"):
+                                ui.menu_item(
+                                    f'{t("knowledge.references_graph")} ({graph_refs})',
+                                    on_click=lambda fid=selected_file["id"]: ui_refs["graph_references"](fid),
+                                )
+                outline_btn = ui.button(icon="toc", color=None).props(
+                    f'flat dense round size=sm aria-label="{t("library.outline")}"'
+                ).classes("theme-text-muted").tooltip(t("library.outline_title"))
+                outline_btn.set_enabled(selected_file is not None and bool(state.get("chunks_data")))
+                if selected_file is not None and state.get("chunks_data"):
+                    with outline_btn, ui.menu().props("auto-close").classes("reader-outline-menu"):
+                        @ui.refreshable
+                        def outline_items():
+                            chunks = chunk_handlers.get_visible_chunks()
+                            if not chunks:
+                                ui.label(t("library.outline_empty")).classes("text-xs theme-text-muted px-3 py-2")
+                                return
+                            ui.label(t("library.outline_title")).classes("text-xs font-semibold theme-text-muted px-3 pt-2 pb-1")
+                            fid = selected_file["id"]
+                            for item in chunks:
+                                cid = item["id"]
+                                heading = (item.get("heading_path") or "").strip()
+                                depth = max(0, len([seg for seg in heading.split(HEADING_SEPARATOR) if seg]) - 1) if heading else 0
+                                title_text = item.get("doc_title") or f"#{cid}"
+                                async def jump_to_chunk(file_id=fid, chunk_id=cid):
+                                    await ui.run_javascript(f'''const target = document.querySelector(
+                                        '.chunk-anchor[data-file-id="{int(file_id)}"][data-chunk-id="{int(chunk_id)}"]');
+                                        if (target) {{
+                                            target.scrollIntoView({{behavior: 'smooth', block: 'start'}});
+                                            target.classList.add('source-target');
+                                            setTimeout(() => target.classList.remove('source-target'), 1600);
+                                        }}''')
+                                with ui.menu_item(on_click=jump_to_chunk).classes("reader-outline-item").style(
+                                    f"padding-left: {12 + min(depth, 4) * 12}px"
+                                ):
+                                    ui.label(title_text).classes("text-xs theme-text truncate max-w-[260px]").tooltip(title_text)
+                        outline_items()
                 ui.button(icon="info", color=None, on_click=toggle_info).props(
                     f'flat dense round size=sm aria-label="{t("files.info_title")}"'
                 ).tooltip(t("files.info_title")).set_enabled(selected_file is not None)
@@ -870,9 +978,9 @@ def render_files_right(
                 return_view = state.get("knowledge_return_view") or "wiki"
                 return_label = t({"wiki": "wiki.return", "graph": "graph.return", "recall_test": "recall_test.return"}.get(
                     return_view, "wiki.return"))
-                ui.button(icon="arrow_back", color=None, on_click=ui_refs["return_knowledge"]).props(
-                    f'flat dense round size=sm aria-label="{return_label}"'
-                ).tooltip(return_label)
+                ui.button(return_label, icon="arrow_back", color=None, on_click=ui_refs["return_knowledge"]).props(
+                    f'flat dense no-caps size=sm aria-label="{return_label}"'
+                ).classes("reader-return-btn theme-text-secondary shrink-0").tooltip(return_label)
             with ui.column().classes("flex-1 min-w-0 gap-0"):
                 @ui.refreshable
                 def reader_title():
@@ -1158,16 +1266,98 @@ def render_files_right(
                 )
 
         with chunk_scroll:
+            def _render_onboarding_empty():
+                emb_ready, emb_model = is_embedding_ready()
+                total_files = state.get("file_total", len(state.get("files_data", [])))
+                has_files = total_files > 0 or bool(state.get("files_data"))
+                if emb_ready and has_files:
+                    with ui.column().classes("w-full h-full items-center justify-center px-8 gap-2"):
+                        ui.icon("menu_book", size="40px").classes("theme-text-muted")
+                        ui.label(t("onboarding.ready_title")).classes("text-base font-medium theme-text")
+                        ui.label(t("onboarding.ready_hint")).classes("text-xs theme-text-muted text-center max-w-[420px]")
+                    return
+                with ui.column().classes("w-full items-center px-6 py-10 onboarding-host"):
+                    with ui.column().classes("onboarding-panel w-full gap-4"):
+                        with ui.column().classes("gap-1"):
+                            ui.label(t("onboarding.title")).classes("text-lg font-semibold theme-text")
+                            ui.label(t("onboarding.subtitle")).classes("text-xs theme-text-muted")
+
+                        # Step 1: 向量模型就绪状态
+                        with ui.row().classes("onboarding-step w-full items-start gap-3 flex-nowrap"):
+                            ui.icon("check_circle" if emb_ready else "radio_button_unchecked", size="18px").classes(
+                                ("onboarding-step-done" if emb_ready else "theme-text-muted") + " mt-0.5 shrink-0"
+                            )
+                            with ui.column().classes("flex-1 min-w-0 gap-1"):
+                                ui.label(t("onboarding.step_model_title")).classes("text-sm font-medium theme-text")
+                                ui.label(
+                                    t("onboarding.step_model_ready", model=emb_model) if emb_ready
+                                    else t("onboarding.step_model_missing")
+                                ).classes("text-xs theme-text-secondary")
+                                ui.label(t("onboarding.step_ocr_hint")).classes("text-xs theme-text-muted")
+                            if not emb_ready and ui_refs.get("open_settings"):
+                                ui.button(
+                                    t("onboarding.step_model_action"),
+                                    color=None,
+                                    on_click=lambda: ui_refs["open_settings"]("embedding"),
+                                ).props("unelevated dense no-caps size=sm").classes("onboarding-primary-btn shrink-0")
+
+                        # Step 2: 导入第一份资料
+                        with ui.row().classes("onboarding-step w-full items-start gap-3 flex-nowrap"):
+                            ui.icon("check_circle" if has_files else "radio_button_unchecked", size="18px").classes(
+                                ("onboarding-step-done" if has_files else "theme-text-muted") + " mt-0.5 shrink-0"
+                            )
+                            with ui.column().classes("flex-1 min-w-0 gap-2"):
+                                ui.label(t("onboarding.step_import_title")).classes("text-sm font-medium theme-text")
+                                ui.label(
+                                    t("onboarding.step_import_ready", count=total_files) if has_files
+                                    else t("onboarding.step_import_missing")
+                                ).classes("text-xs theme-text-secondary")
+                                with ui.row().classes("items-center gap-2 flex-wrap"):
+                                    ui.button(
+                                        t("onboarding.step_import_files"),
+                                        icon="file_upload",
+                                        color=None,
+                                        on_click=file_handlers.open_file_picker,
+                                    ).props("outline dense no-caps size=sm").classes("onboarding-action-btn")
+                                    ui.button(
+                                        t("onboarding.step_import_folder"),
+                                        icon="create_new_folder",
+                                        color=None,
+                                        on_click=file_handlers.handle_import_folder,
+                                    ).props("flat dense no-caps size=sm").classes("theme-text-secondary")
+                                    ui.button(
+                                        t("onboarding.step_import_zotero"),
+                                        icon="local_library",
+                                        color=None,
+                                        on_click=file_handlers.handle_import_zotero,
+                                    ).props("flat dense no-caps size=sm").classes("theme-text-secondary")
+
+                        # Step 3: 连接 AI 工具（MCP / Skill 一句话分工）
+                        with ui.row().classes("onboarding-step w-full items-start gap-3 flex-nowrap"):
+                            ui.icon("hub", size="18px").classes("theme-text-muted mt-0.5 shrink-0")
+                            with ui.column().classes("flex-1 min-w-0 gap-2"):
+                                ui.label(t("onboarding.step_ai_title")).classes("text-sm font-medium theme-text")
+                                ui.label(t("onboarding.step_ai_desc")).classes("text-xs theme-text-secondary")
+                                with ui.row().classes("items-center gap-2 flex-wrap"):
+                                    if ui_refs.get("open_mcp_config"):
+                                        ui.button(
+                                            t("onboarding.step_ai_mcp"),
+                                            icon="settings_input_component",
+                                            color=None,
+                                            on_click=ui_refs["open_mcp_config"],
+                                        ).props("flat dense no-caps size=sm").classes("theme-text-secondary")
+                                    if ui_refs.get("open_skills"):
+                                        ui.button(
+                                            t("onboarding.step_ai_skill"),
+                                            icon="extension",
+                                            color=None,
+                                            on_click=ui_refs["open_skills"],
+                                        ).props("flat dense no-caps size=sm").classes("theme-text-secondary")
+
             @ui.refreshable
             def chunk_inspector():
                 if state["selected_file_id"] is None:
-                    with ui.column().classes(
-                        "w-full h-full items-center justify-center"
-                    ):
-                        ui.icon("touch_app", size="lg").classes("theme-text-muted")
-                        ui.label(t("chunks.select_file")).classes(
-                            "text-sm mt-2 theme-text-muted"
-                        )
+                    _render_onboarding_empty()
                     return
 
                 # 加载中状态

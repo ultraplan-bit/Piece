@@ -6,7 +6,8 @@ from unittest.mock import AsyncMock
 import pytest
 
 from app.ui.workspace_state import (
-    MIN_NAVIGATION_WIDTH, MIN_RESULTS_WIDTH, RESULTS_WIDTHS, restore_workspace, storage_key, workspace_snapshot,
+    MIN_NAVIGATION_WIDTH, MIN_RESULTS_WIDTH, PRIMARY_CATALOG_VIEWS, RESULTS_WIDTHS, restore_workspace, set_results_width,
+    storage_key, workspace_snapshot,
 )
 
 
@@ -25,11 +26,15 @@ def test_workspace_roundtrip_preserves_catalog_and_reading_position(tmp_path, mo
         "library_mode": "tree", "tree_page_numbers": {"root": 2, "3": 4}, "focused_tree_key": "f:3:12",
         "secret": "not-persisted", "draft": "not-persisted",
     }
-    widths = RESULTS_WIDTHS | {"files": 380, "wiki": 300}
+    widths = RESULTS_WIDTHS.copy()
+    set_results_width(widths, "wiki", 380)
+    set_results_width(widths, "recall_test", 340)
     snapshot = workspace_snapshot(original, widths)
     restored, restored_widths = state(), RESULTS_WIDTHS.copy()
     restore_workspace(snapshot, restored, restored_widths)
     assert restored_widths == widths
+    assert all(restored_widths[v] == 380 for v in PRIMARY_CATALOG_VIEWS)
+    assert restored_widths["recall_test"] == 340
     assert restored["selected_file_id"] == 12
     assert restored["chunk_scroll_by_file"] == {12: 460}
     assert restored["chunk_page_by_file"] == {12: 3}
@@ -55,19 +60,26 @@ def test_invalid_workspace_preferences_are_ignored(saved):
 def test_preferences_validate_ids_and_never_collapse_catalog():
     values, widths = state(), RESULTS_WIDTHS.copy()
     restore_workspace({
-        "widths": {"files": 0, "wiki": float("nan"), "graph": 10**1000},
+        "widths": {"files": 0, "wiki": 260, "graph": 260, "recall_test": float("nan"), "zotero": 10**1000},
         "navigation_width": True,
         "files": {"library_mode": "tree", "selected_file_id": True, "file_page": -2, "source_zoom": "huge",
                   "active_collection_ids": [True, "2", 3, -1], "expanded_collection_ids": ["bad", "2", False],
                   "search_keyword": [], "sort_key": "sql", "source_follow": "false"},
     }, values, widths)
-    assert widths["files"] == MIN_RESULTS_WIDTH
-    assert widths["wiki"] == RESULTS_WIDTHS["wiki"] and widths["graph"] == 800
+    assert all(widths[v] == MIN_RESULTS_WIDTH for v in PRIMARY_CATALOG_VIEWS)
+    assert widths["recall_test"] == RESULTS_WIDTHS["recall_test"] and widths["zotero"] == 800
     assert values["navigation_width"] == 208 and values["file_page"] == 1
     assert "selected_file_id" not in values
     assert values["active_collection_ids"] == [3] and values["expanded_collection_ids"] == ["2"]
     assert values["search_keyword"] == "" and "sort_key" not in values
     assert "source_follow" not in values and values["source_zoom"] == 100
+
+
+def test_legacy_catalog_widths_unify_to_files_width():
+    values, widths = state(), RESULTS_WIDTHS.copy()
+    restore_workspace({"widths": {"files": 350, "wiki": 260, "graph": 260, "settings": 230}}, values, widths)
+    assert all(widths[v] == 350 for v in PRIMARY_CATALOG_VIEWS)
+    assert widths["settings"] == 230
 
 
 @pytest.mark.parametrize("saved", [52, 120, 159, 160])

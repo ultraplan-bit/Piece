@@ -67,7 +67,7 @@ def test_wiki_browser_independent_roundtrip(wiki_gui):
             page.get_by_role("button", name=k("create"), exact=True).click()
             editor = page.locator(".wiki-editor")
             middle = page.locator(".workspace-splitter").last.locator(":scope > .q-splitter__before")
-            expect(middle).to_have_css("width", "260px")
+            expect(middle).to_have_css("width", "320px")
             expect(page.get_by_role("dialog")).to_have_count(0)
             editor.get_by_label(k("title_field"), exact=True).fill("Wiki 浏览页")
             editor.get_by_label(k("body"), exact=True).fill("# 阅读\n\n| 项目 | 内容 |\n| --- | --- |\n| 范围 | 本地 |\n\n公式 $a^2+b^2=c^2$。")
@@ -154,7 +154,7 @@ def test_wiki_browser_independent_roundtrip(wiki_gui):
             expect(middle).to_have_css("width", "320px")
             expect(page.locator(".library-reader-title")).to_have_text("研究方法.pdf")
             page.get_by_role("button", name=wk("return"), exact=True).click()
-            expect(middle).to_have_css("width", "260px")
+            expect(middle).to_have_css("width", "320px")
             expect(page.locator(".knowledge-prose")).to_contain_text("目标页")
             expect(page.get_by_text(k("location_current"), exact=True)).to_be_visible()
 

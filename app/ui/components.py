@@ -597,6 +597,44 @@ def collection_path_label(item: dict) -> str:
     return " › ".join(part["name"] for part in item.get("path", [])) or item["name"]
 
 
+ERROR_SETTING_TOOLTIPS = {
+    "embedding": "task.check_embedding_settings",
+    "ocr": "task.check_ocr_settings",
+    "office": "task.check_office_settings",
+}
+
+
+def infer_error_setting_group(error_message: str | None) -> str | None:
+    """根据任务报错内容识别最可能相关的设置分组，无法判断时返回 None。"""
+    text = (error_message or "").casefold()
+    if not text:
+        return None
+    if any(token in text for token in ("libreoffice", "soffice", "microsoft office", "win32com", "word", "pptx", "docx", "转换后端")):
+        return "office"
+    if any(token in text for token in ("ocr", "mineru", "paddle", "vlm", "layout-parsing", "扫描", "版面")):
+        return "ocr"
+    if any(token in text for token in ("embedding", "api_key", "api key", "apikey", "401", "403", "unauthorized", "向量", "嵌入", "siliconflow", "base_url", "authentication", "invalid_api_key")):
+        return "embedding"
+    return None
+
+
+def is_embedding_ready() -> tuple[bool, str]:
+    """检测向量模型配置是否已具备基本可用条件（本地地址允许空密钥）。"""
+    from urllib.parse import urlsplit
+    from indexing.settings import get_settings
+
+    emb = get_settings().embedding
+    base_url = (emb.base_url or "").strip()
+    model = (emb.model or "").strip()
+    if not base_url or not model:
+        return False, model
+    host = (urlsplit(base_url).hostname or "").casefold()
+    is_local = host in {"localhost", "127.0.0.1", "::1", "0.0.0.0"}
+    if not is_local and not (emb.api_key or "").strip():
+        return False, model
+    return True, model
+
+
 def collection_manage_dialog(
     collections: list,
     on_create: Callable,

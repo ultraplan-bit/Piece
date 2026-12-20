@@ -446,7 +446,7 @@ class GraphWorkbench(WorkbenchBase):
         self.query = ""
         self.kind = self.status = None
         self.depth = 1
-        self.mode = "objects"
+        self.mode = "graph"
         self.review_open = False
         self.selected_object = None
         self.local_relations = None
@@ -456,7 +456,7 @@ class GraphWorkbench(WorkbenchBase):
         self.chart = None
         self.positions = {}
         self.viewport = {}
-        self.overview = False
+        self.overview = True
         self.edge_types = ["relation"]
         self.predicates = self.relation_statuses = None
         self._graph_filters = None
@@ -1127,12 +1127,12 @@ class GraphWorkbench(WorkbenchBase):
                         isolated_control = ui.switch(self.text("isolated_only"), value=self.isolated_only,
                                       on_change=lambda e: self.reload_on_change("isolated_only", e.value)).bind_visibility_from(self, "overview")
                         ui.button(self.text("clear_filters"), on_click=self.clear_graph_filters).props("flat dense no-caps")
-                ui.button(icon="refresh", color=None, on_click=lambda: self.load_overview() if self.overview else self.refresh_local()).props(
-                    f'flat dense aria-label="{self.text("refresh")}"').tooltip(self.text("refresh")).bind_enabled_from(self, "_space_switching", backward=lambda value: not value)
                 ui.button(icon="view_sidebar", color=None, on_click=lambda: self.close_inspector() if self.inspector_open else self.show_inspector()).props(
                     f'flat dense aria-label="{self.text("inspector")}"').tooltip(self.text("inspector"))
-                with ui.button(icon="more_horiz", color=None).props(f'flat dense aria-label="{self.text("more")}"'):
-                    with ui.menu():
+                with ui.button(icon="more_horiz", color=None).props(f'flat dense aria-label="{self.text("more")}"').tooltip(self.text("more")):
+                    with ui.menu().props("auto-close"):
+                        ui.menu_item(self.text("refresh"), on_click=lambda: self.load_overview() if self.overview else self.refresh_local()).bind_enabled_from(self, "_space_switching", backward=lambda value: not value)
+                        ui.separator()
                         ui.menu_item(self.text("layout_2d"), on_click=partial(self.change_layout, "auto")).bind_enabled_from(self, "overview")
                         ui.menu_item(self.text("layout_3d"), on_click=partial(self.change_layout, "sphere3d")).bind_enabled_from(self, "overview")
                 help_hint(self.text("exploration_help"))

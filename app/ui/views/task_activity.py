@@ -18,6 +18,7 @@ import logging
 from nicegui import ui
 
 from app.i18n import t
+from app.ui.components import ERROR_SETTING_TOOLTIPS, infer_error_setting_group
 from indexing.services import task_service
 from indexing.utils import run_sync
 from app.ui.views.files_view import _progress_text
@@ -229,6 +230,20 @@ def _render_row(task: dict, ui_refs: dict, file_handlers, reload) -> None:
             cancel.on("click.stop", _action_handler(
                 cancel, lambda: _cancel_task(task, file_handlers), reload))
         elif is_retryable(task):
+            if status == "failed" and ui_refs.get("open_settings"):
+                setting_group = infer_error_setting_group(task.get("error_message"))
+                if setting_group:
+                    tip = t(ERROR_SETTING_TOOLTIPS.get(setting_group, "task.check_settings"))
+                    async def go_setting(_, grp=setting_group):
+                        menu = ui_refs.get("task_activity_menu")
+                        if menu is not None and not menu.is_deleted:
+                            menu.close()
+                        result = ui_refs["open_settings"](grp)
+                        if inspect.isawaitable(result):
+                            await result
+                    ui.button(icon="tune", on_click=go_setting).props(
+                        f'flat dense round size=xs aria-label="{tip}"'
+                    ).classes("theme-text-accent").tooltip(tip)
             retry = ui.button(icon="refresh").props(
                 f'flat dense round size=xs aria-label="{t("task.retry")}"'
             ).classes("theme-text-muted").tooltip(t("task.retry"))

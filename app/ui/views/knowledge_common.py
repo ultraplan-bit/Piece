@@ -343,7 +343,9 @@ class WorkbenchBase:
                 ).classes("theme-text-muted")
             with ui.column().classes("w-full min-h-0 editor-fields") as form:
                 fields()
-                self.field("reason", reason)
+                ui.separator().classes("my-1")
+                reason_field = self.field("reason", reason)
+                reason_field.props(f'placeholder="{self.text("reason_optional")}"').classes("editor-optional-field")
                 message = ui.label().classes("text-sm whitespace-pre-wrap theme-text-muted")
                 comparison = ui.column().classes("w-full")
             controls = [element for element in form.descendants() if isinstance(element, (ui.input, ui.select))]
